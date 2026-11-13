@@ -1,13 +1,16 @@
 """Normalized binary contracts: USD cost and a $1 winning payout per unit."""
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import math
 
 
 def money(value: object) -> Decimal:
     if isinstance(value, (float, bool)):
         raise ValueError("Use decimal strings, not floats or booleans, for money")
-    result = Decimal(str(value))
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError("Invalid decimal money") from exc
     if not result.is_finite():
         raise ValueError("Money must be finite")
     return result
@@ -42,11 +45,12 @@ class Book:
     healthy: bool = True
 
     def __post_init__(self):
-        if not all((self.venue, self.liquidity_pool, self.market_id, self.settlement_group)):
+        if not all(isinstance(v, str) and v.strip() for v in
+                   (self.venue, self.liquidity_pool, self.market_id, self.settlement_group)):
             raise ValueError("Missing market identity")
         if self.outcome not in ("yes", "no"):
             raise ValueError("Outcome must be yes or no")
-        if not math.isfinite(self.observed_at):
+        if type(self.observed_at) not in (int, float) or not math.isfinite(self.observed_at):
             raise ValueError("Invalid timestamp")
         if any(type(v) is not bool for v in (self.rules_verified, self.tradable, self.healthy)):
             raise ValueError("Flags must be JSON booleans")
@@ -67,11 +71,18 @@ class Book:
 
     @classmethod
     def from_dict(cls, raw: dict):
+        if not isinstance(raw, dict):
+            raise ValueError("Each book must be an object")
+        asks = raw.get("asks")
+        if not isinstance(asks, list) or any(
+            not isinstance(level, list) or len(level) != 2 for level in asks
+        ):
+            raise ValueError("asks must contain [price, quantity] arrays")
         return cls(
             venue=raw["venue"], liquidity_pool=raw["liquidity_pool"],
             market_id=raw["market_id"], settlement_group=raw["settlement_group"],
-            outcome=raw["outcome"], observed_at=float(raw["observed_at"]),
-            levels=tuple(Level(money(p), q) for p, q in raw["asks"]),
+            outcome=raw["outcome"], observed_at=raw["observed_at"],
+            levels=tuple(Level(money(p), q) for p, q in asks),
             fee_per_contract=(None if raw.get("fee_per_contract") is None
                               else money(raw["fee_per_contract"])),
             rules_verified=raw.get("rules_verified", False),

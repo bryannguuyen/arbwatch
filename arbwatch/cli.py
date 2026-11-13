@@ -1,6 +1,8 @@
 import argparse
+from contextlib import contextmanager
 import json
 import logging
+from pathlib import Path
 from logging.handlers import RotatingFileHandler
 import signal
 import threading
@@ -8,40 +10,70 @@ import time
 
 from . import sources
 from .config import load
-from .engine import scan
+from .engine import scan, usable_book
 from .notify import send
 from .runtime import instance_lock, write_status
 from .store import Store
 
 
-def run(cfg, once=False):
+@contextmanager
+def daemon_context(cfg):
+    """Acquire ownership before opening logs; restore caller state on every exit."""
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(cfg.data_dir / "arbwatch.log", maxBytes=2_000_000,
-                                  backupCount=3, encoding="utf-8")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)sZ %(levelname)s %(message)s",
-                        handlers=[handler, logging.StreamHandler()], force=True)
-    logging.Formatter.converter = time.gmtime
-    stop = threading.Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())
     with instance_lock(cfg.data_dir / "instance.lock"):
+        handler = RotatingFileHandler(cfg.data_dir / "arbwatch.log", maxBytes=2_000_000,
+                                      backupCount=3, encoding="utf-8")
+        console = logging.StreamHandler()
+        formatter = logging.Formatter("%(asctime)sZ %(levelname)s %(message)s")
+        formatter.converter = time.gmtime
+        logger = logging.getLogger("arbwatch")
+        old_handlers, old_level, old_propagate = logger.handlers[:], logger.level, logger.propagate
+        logger.handlers = [handler, console]
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        for output in logger.handlers:
+            output.setFormatter(formatter)
+        stop = threading.Event()
+        previous = {}
+        try:
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                previous[sig] = signal.signal(sig, lambda *_: stop.set())
+            yield stop, logger
+        finally:
+            for sig, original in previous.items():
+                signal.signal(sig, original)
+            logger.handlers = old_handlers
+            logger.setLevel(old_level)
+            logger.propagate = old_propagate
+            handler.close()
+            console.close()
+
+
+def run(cfg, once=False):
+    with daemon_context(cfg) as (stop, logger):
         store = Store(cfg.data_dir / "arbwatch.db")
         failures = 0
         last_ok = None
         status = {}
-        logging.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
+        logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
         try:
             while not stop.is_set():
                 now = time.time()
                 try:
                     books = sources.demo(now) if cfg.source == "demo" else sources.snapshot(cfg.snapshot_path)
+                    now = time.time()
                     candidates = scan(books, cfg.limits, now)
                     emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
                     failures = 0
                     last_ok = now
                     for row_id, payload in emitted:
-                        logging.info("PAPER %s", json.dumps(payload))
+                        logger.info("PAPER %s", json.dumps(payload))
                         if cfg.role == "primary" and cfg.ntfy_url:
+                            delivery_at = time.time()
+                            if not all(0 <= delivery_at - payload[key] <= cfg.limits.max_age_seconds
+                                       for key in ("yes_observed_at", "no_observed_at")):
+                                store.delivery(row_id, "expired")
+                                continue
                             try:
                                 send(cfg.ntfy_url, cfg.ntfy_token_env, payload)
                                 store.delivery(row_id, "sent")
@@ -49,11 +81,8 @@ def run(cfg, once=False):
                                 # Never log URL/token-bearing exception text. Do not
                                 # retry a potentially stale opportunity notification.
                                 store.delivery(row_id, "failed_or_unknown")
-                                logging.warning("Notification failed (%s)", type(exc).__name__)
-                    usable = sum(b.healthy and b.tradable and b.rules_verified
-                                 and b.fee_per_contract is not None
-                                 and 0 <= now - b.observed_at <= cfg.limits.max_age_seconds
-                                 for b in books)
+                                logger.warning("Notification failed (%s)", type(exc).__name__)
+                    usable = sum(usable_book(b, cfg.limits, now) for b in books)
                     state = "ok" if usable >= 2 else "degraded"
                     status = {"state": state, "role": cfg.role, "mode": "paper",
                               "source": cfg.source, "heartbeat_at": now,
@@ -63,7 +92,7 @@ def run(cfg, once=False):
                 except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                     failures += 1
                     # Do not reset deduplication state when input is unavailable.
-                    logging.warning("Source unavailable (%s); no candidates emitted", type(exc).__name__)
+                    logger.warning("Source unavailable (%s); no candidates emitted", type(exc).__name__)
                     status = {"state": "degraded", "role": cfg.role, "mode": "paper",
                               "heartbeat_at": now, "last_read_at": last_ok,
                               "consecutive_failures": failures, "live_execution": False}
@@ -76,17 +105,26 @@ def run(cfg, once=False):
             store.close()
             write_status(cfg.data_dir / "status.json", {**status, "state": "stopped",
                                                         "heartbeat_at": time.time()})
-            handler.close()
     return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status"])
+    parser.add_argument("command", choices=["run", "check", "status", "capture"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--venue", choices=["kalshi", "polymarket_us"])
+    parser.add_argument("--market", help="Exact public market ticker or slug; never an account ID")
+    parser.add_argument("--output", default="data/capture.json")
     args = parser.parse_args(argv)
     try:
+        if args.command == "capture":
+            if not args.venue or not args.market:
+                parser.error("capture requires --venue and --market")
+            from .marketdata import capture
+            result = capture(args.venue, args.market, Path(args.output).expanduser().resolve())
+            print(f"Captured {len(result['books'])} unverified books to {args.output}; alerts disabled")
+            return 0
         cfg = load(args.config)
         if args.command == "check":
             print(f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}")
@@ -100,6 +138,6 @@ def main(argv=None):
             print(json.dumps(status, indent=2))
             return 0 if status["state"] == "ok" else 1
         return run(cfg, args.once)
-    except (OSError, ValueError, RuntimeError, ArithmeticError) as exc:
+    except (OSError, ValueError, RuntimeError, ArithmeticError, KeyError, TypeError) as exc:
         print(f"Cannot start: {type(exc).__name__}: {exc}")
         return 2

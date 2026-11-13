@@ -12,6 +12,9 @@
 
 ## v0.2 — useful live research
 
+- [x] Public Kalshi/Polymarket US REST capture, raw fixtures and conservative normalization.
+- [x] Installed-wheel macOS deployment with heartbeat verification and native lifecycle evidence.
+
 - [ ] Read-only Kalshi and Polymarket US streaming adapters.
 - [ ] Versioned, reviewed NBA pregame winner-contract mappings.
 - [ ] Exact fee engines validated against order previews.

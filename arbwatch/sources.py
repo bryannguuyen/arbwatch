@@ -17,10 +17,13 @@ def demo(now: float) -> list[Book]:
 
 def snapshot(path: Path) -> list[Book]:
     """Read a producer's complete atomic snapshot; never refresh its timestamps."""
-    if path.stat().st_size > 2_000_000:
+    with path.open("rb") as stream:
+        content = stream.read(2_000_001)
+    if len(content) > 2_000_000:
         raise ValueError("Snapshot exceeds 2 MB")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema_version") != 1 or not isinstance(data.get("books"), list):
+    data = json.loads(content)
+    if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+            or data["schema_version"] != 1 or not isinstance(data.get("books"), list)):
         raise ValueError("Expected schema_version=1 and books array")
     if len(data["books"]) > 100:
         raise ValueError("MVP supports at most 100 books per snapshot")

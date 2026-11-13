@@ -246,3 +246,11 @@ work, state what actually ran, and ask only for missing details that materially
 affect the implementation. Do not claim live integrations, real execution or
 platform verification that have not happened. The user specifically moved to a
 local session for practical building, debugging and testing, not another design-only answer.
+
+## Local continuation
+
+The archive above is preserved as historical context. See
+[local verification](docs/local-verification.md) for the November 13 local audit,
+37-test suite, installed-wheel deployment, native launchd evidence, public REST
+capture adapters, and private GitHub repository. Operations and integration docs
+now describe the current implementation and remaining limitations.

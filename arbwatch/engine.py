@@ -58,9 +58,7 @@ class Candidate:
 
 
 def scan(books: list[Book], limits: Limits, now: float) -> list[Candidate]:
-    usable = [b for b in books if b.rules_verified and b.tradable and b.healthy
-              and b.fee_per_contract is not None
-              and 0 <= now - b.observed_at <= limits.max_age_seconds]
+    usable = [b for b in books if usable_book(b, limits, now)]
     candidates = []
     for yes in (b for b in usable if b.outcome == "yes"):
         for no in (b for b in usable if b.outcome == "no"):
@@ -86,3 +84,9 @@ def scan(books: list[Book], limits: Limits, now: float) -> list[Candidate]:
             if best is not None:
                 candidates.append(best)
     return sorted(candidates, key=lambda c: c.profit, reverse=True)
+
+
+def usable_book(book: Book, limits: Limits, now: float) -> bool:
+    return bool(book.rules_verified and book.tradable and book.healthy and book.levels
+                and book.fee_per_contract is not None
+                and 0 <= now - book.observed_at <= limits.max_age_seconds)

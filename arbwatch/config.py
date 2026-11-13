@@ -34,36 +34,47 @@ def load(path: str | Path) -> Config:
     if role not in ("primary", "observer") or source not in ("demo", "snapshot"):
         raise ValueError("Invalid role or source")
     r = raw.get("risk", {})
+    n = raw.get("notifications", {})
+    if not isinstance(r, dict) or not isinstance(n, dict):
+        raise ValueError("risk and notifications must be TOML tables")
+    for name in ("snapshot_path", "data_dir"):
+        if name in raw and (not isinstance(raw[name], str) or not raw[name].strip()):
+            raise ValueError(f"{name} must be a nonempty path string")
+
+    def timing(value):
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError("Timing values must be finite nonnegative numbers")
+        return float(value)
+
     limit = Limits(
         max_contracts=r.get("max_contracts", 100),
         max_cost=money(r.get("max_cost", "100")),
         min_profit=money(r.get("min_profit", "1")),
         min_roi=money(r.get("min_roi", "0.01")),
-        max_age_seconds=float(r.get("max_age_seconds", 5)),
-        max_skew_seconds=float(r.get("max_skew_seconds", 2)),
+        max_age_seconds=timing(r.get("max_age_seconds", 5)),
+        max_skew_seconds=timing(r.get("max_skew_seconds", 2)),
     )
     if type(limit.max_contracts) is not int or not 1 <= limit.max_contracts <= 10000:
         raise ValueError("max_contracts must be an integer from 1 to 10000")
     if limit.max_cost <= 0 or limit.min_profit < 0 or limit.min_roi < 0:
         raise ValueError("Invalid risk limits")
-    poll = float(raw.get("poll_seconds", 2))
-    n = raw.get("notifications", {})
-    cooldown = float(n.get("cooldown_seconds", 60))
+    poll = timing(raw.get("poll_seconds", 2))
+    cooldown = timing(n.get("cooldown_seconds", 60))
     improvement = money(n.get("min_profit_improvement", "1"))
-    for value in (poll, limit.max_age_seconds, limit.max_skew_seconds, cooldown):
-        if not math.isfinite(value) or value < 0:
-            raise ValueError("Timing values must be finite and nonnegative")
     if poll < 0.1 or limit.max_age_seconds <= 0 or improvement <= 0:
         raise ValueError("Invalid polling, freshness or improvement setting")
     url = n.get("ntfy_url", "")
+    token_env = n.get("token_env", "ARBWATCH_NTFY_TOKEN")
+    if not isinstance(url, str) or not isinstance(token_env, str) or not token_env.strip():
+        raise ValueError("Notification URL and token environment name must be strings")
     if url:
         from urllib.parse import urlsplit
         parsed = urlsplit(url)
-        if (parsed.scheme != "https" or not parsed.netloc or not parsed.path.strip("/")
+        if (parsed.scheme != "https" or not parsed.hostname or not parsed.path.strip("/")
                 or parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise ValueError("ntfy_url must be an HTTPS topic URL without credentials or query")
     return Config(path, role, source,
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
-                  url, n.get("token_env", "ARBWATCH_NTFY_TOKEN"),
+                  url, token_env,
                   cooldown, improvement)

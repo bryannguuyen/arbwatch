@@ -4,9 +4,11 @@ A small, cross-platform foundation for researching prediction-market arbitrage.
 Runs natively on macOS (including Apple Silicon), Windows, and Linux with Python
 3.11+. No runtime packages, Docker, GPU, or paid data feed are needed for the demo.
 
-**Status: paper research starter. No live exchange feeds or order placement are
-implemented.** It runs with clearly labeled synthetic data or normalized JSON
-snapshots. It does not currently find real opportunities on your accounts.
+**Status: paper research starter.** Continuous scanning uses synthetic data or
+normalized JSON snapshots. A public REST capture command now reads Kalshi and
+Polymarket US books for adapter research. Streaming feeds, verified cross-venue
+matching, and order placement remain unimplemented; this does not yet find
+actionable opportunities on your accounts.
 
 ## Included
 
@@ -19,7 +21,7 @@ snapshots. It does not currently find real opportunities on your accounts.
   bounded backoff, graceful shutdown, and 30-day observation retention.
 - macOS LaunchAgent and Windows Task Scheduler generation/installation.
 - Offline fill reconciliation for full, partial, and one-sided fills.
-- GitHub Actions test matrix for macOS, Windows, Linux and Python 3.11–3.13.
+- GitHub Actions test matrix for macOS, Windows, Linux and Python 3.11–3.14.
 
 ## Quick start: macOS
 
@@ -97,7 +99,7 @@ the documented upstream push configuration.
 ## Developing exchange integrations
 
 Target venues: Kalshi, Polymarket US, ProphetX, Novig, FanDuel Predicts, and
-DraftKings Predictions. **None is integrated yet.** See
+DraftKings Predictions. Kalshi and Polymarket US have read-only REST capture adapters; the others remain planned. See
 [integration plan](docs/integrations.md), [architecture](docs/architecture.md),
 and [roadmap](docs/roadmap.md).
 
@@ -107,6 +109,32 @@ an atomically replaced `data/books.json` using the schema in
 the checked-in example is intentionally stale. All monetary values are decimal
 strings. Fees in this schema are synthetic per-contract assumptions, **not a
 production fee engine**. Do not label replay output actionable.
+
+## Public market-data capture
+
+No exchange credentials are needed. Supply an exact public market ID:
+
+```bash
+.venv/bin/python -m arbwatch capture --venue kalshi --market YOUR_TICKER --output data/kalshi.json
+.venv/bin/python -m arbwatch capture --venue polymarket_us --market YOUR_SLUG --output data/polymarket-us.json
+```
+
+Each command makes two public GET requests and atomically writes raw responses,
+request/receipt times, and normalized whole-unit asks. Captures preserve exchange
+timestamps when available. Kalshi REST lacks an observation timestamp, so its
+capture is explicitly unhealthy for scanner purposes. All captured books have
+unknown fees and unverified settlement rules; they cannot generate alerts.
+Polymarket US NO prices represent collateral for a synthetic short position.
+See [capture design and limitations](docs/integrations.md#public-rest-capture).
+
+## Local verification
+
+The local continuation built and installed a wheel on Apple Silicon macOS with
+Python 3.14.8, exercised launchd crash recovery and uninstall, and captured NBA
+books from both public APIs. See [verification evidence](docs/local-verification.md)
+for exact scope and remaining checks. For unattended macOS use, install the wheel
+under Application Support as documented in [operations](docs/operations.md);
+launchd may be blocked from a development checkout in Documents.
 
 ## Tests
 

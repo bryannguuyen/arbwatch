@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name)
+        self.path = Path(self.tmp.name).resolve()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -92,6 +92,8 @@ class RuntimeTests(unittest.TestCase):
         config = Path("/path with spaces/config.toml")
         payload = plistlib.loads(mac_plist(python, config))
         self.assertEqual(payload["ProgramArguments"][-1], str(config))
+        runtime = Path("/Application Support/Arbwatch")
+        self.assertEqual(plistlib.loads(mac_plist(python, config, runtime))["WorkingDirectory"], str(runtime))
         root = ET.fromstring(windows_xml(python, config, "desktop\\user"))
         ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
         self.assertEqual(root.find(".//t:ExecutionTimeLimit", ns).text, "PT0S")
@@ -130,7 +132,8 @@ class RuntimeTests(unittest.TestCase):
             self.assertTrue(health.exists(), "Daemon did not become ready")
             time.sleep(.25)
             self.assertEqual(json.loads(health.read_text())["state"], "ok")
-            with sqlite3.connect(self.path / "data/arbwatch.db") as db:
+            from contextlib import closing
+            with closing(sqlite3.connect(self.path / "data/arbwatch.db")) as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0], 1)
         finally:
             process.terminate()

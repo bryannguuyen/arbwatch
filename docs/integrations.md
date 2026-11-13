@@ -1,13 +1,13 @@
 # Exchange integration plan
 
 Research checked 2026-11-13. These links establish potential integration routes,
-not a claim that this repository has live adapters. Verify the current API before
+not proof of streaming connectivity or executable prices. Verify the current API before
 implementation; API schemas and fees change.
 
 | Venue | Official starting point | Current repository status |
 |---|---|---|
-| Kalshi | [Order books](https://docs.kalshi.com/getting_started/orderbook_responses), [WebSocket](https://docs.kalshi.com/websockets/orderbook-updates), [API index](https://docs.kalshi.com/llms.txt) | Planned |
-| Polymarket US | [Documentation](https://docs.polymarket.us/), [Orders](https://docs.polymarket.us/api-reference/orders/create-order) | Planned; US product only |
+| Kalshi | [Order books](https://docs.kalshi.com/getting_started/orderbook_responses), [WebSocket](https://docs.kalshi.com/websockets/orderbook-updates), [API index](https://docs.kalshi.com/llms.txt) | Public REST capture implemented; streaming planned |
+| Polymarket US | [Documentation](https://docs.polymarket.us/), [Orders](https://docs.polymarket.us/api-reference/orders/create-order) | Public REST capture implemented; US product only |
 | ProphetX | [Integration guide](https://docs.prophetx.co/docs/integration), [API access](https://docs.prophetx.co/docs/getting-api-keys) | Planned |
 | Novig | [Developer docs](https://docs.novig.com/), [Fees](https://support.novig.com/en/articles/16195057-fees-on-novig) | Planned; eligibility required |
 | FanDuel Predicts | [Product](https://www.fanduel.com/predicts) | Authorized data/trading access unverified |
@@ -43,3 +43,44 @@ project. Keep keys in OS secret storage or environment injection, never in Git.
 
 Notifications: [ntfy publishing](https://docs.ntfy.sh/publish/) and
 [iOS configuration](https://docs.ntfy.sh/config/#ios-instant-notifications).
+
+## Public REST capture
+
+`arbwatch capture --venue kalshi|polymarket_us --market ID --output data/capture.json`
+implements an initial read-only research step, using these official schemas
+(rechecked November 13, 2026):
+
+- Kalshi [market metadata](https://docs.kalshi.com/api-reference/market/get-market)
+  and [fixed-point order book](https://docs.kalshi.com/api-reference/market/get-market-orderbook).
+  Opposite-side bids are complemented to asks. Payout must explicitly equal $1.
+- Polymarket US [metadata by slug](https://docs.polymarket.us/api-reference/markets/get-market-by-slug)
+  and [market book](https://docs.polymarket.us/api-reference/markets/get-market-book).
+  YES uses offers; synthetic NO uses `1 - bid`. This expresses short-position
+  collateral, consistent with the [single-instrument model](https://docs.polymarket.us/learn/trading/basics/buying-yes-vs-selling-no).
+- [Polymarket US authentication](https://docs.polymarket.us/api-reference/authentication)
+  distinguishes public market data from authenticated trading/WebSocket access.
+
+The adapters use fixed HTTPS hosts, GET only, no credentials, no redirects,
+10-second request timeouts, a 2 MB response/capture limit, and Decimal parsing.
+They floor fractional quantities at each level, reject malformed/duplicate
+levels, verify identity, and propagate suspended/closed states. A successful
+capture fully replaces the previous file; it never merges with old liquidity.
+On timeout, rate limiting, or invalid responses, it exits nonzero without
+refreshing the previous file. Retry is explicit through another capture command.
+
+Raw response bodies and original request/receipt times are stored with the
+normalized books. Polymarket `transactTime` remains the observation timestamp,
+including when old. Kalshi REST provides no observation timestamp; its request
+start time is labeled unverified and `healthy=false`. Metadata status may be
+cached. REST calls are not atomic and do not provide gap detection or streaming
+continuity. These constraints are intentionally not hidden by a fresh local clock.
+
+All captures hardcode `fee_per_contract=null`, `rules_verified=false`, and a
+venue-specific unreviewed settlement group. No cross-venue equivalence or exact
+fees have been established. The scanner therefore rejects them even if prices
+look profitable. Never flip the flags to manufacture actionable output.
+
+`tests/fixtures/` contains public NBA response captures made on this Mac, without
+credentials. Tests replay them offline and exercise synthetic malformed depth,
+suspension, old/future timestamps, network failure, and full-book replacement.
+Streaming gaps/reconnects remain future work, not a property of this REST adapter.

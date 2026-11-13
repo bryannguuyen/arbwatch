@@ -7,17 +7,37 @@ run before installing a background job. Run the helper with that same venv.
 
 ### macOS
 
+A checkout in Documents/Desktop/Downloads can run in a terminal yet be blocked
+by macOS privacy controls when launched by launchd. Use a separately installed
+wheel in Application Support for background operation. Keep development in the
+checkout. From the checkout, with a supported Python 3.11+:
+
 ```bash
-.venv/bin/python scripts/service.py
-.venv/bin/python scripts/service.py --install
-.venv/bin/python -m arbwatch status
+.venv/bin/python -m pip wheel --no-deps . --wheel-dir dist
+ARBWATCH_RUNTIME="$HOME/Library/Application Support/Arbwatch"
+.venv/bin/python -m venv "$ARBWATCH_RUNTIME/venv"
+"$ARBWATCH_RUNTIME/venv/bin/python" -m pip install --no-deps dist/arbwatch-0.1.0-py3-none-any.whl
+# Copy only on first install; preserve an existing runtime config.
+test -f "$ARBWATCH_RUNTIME/config.toml" || cp config.example.toml "$ARBWATCH_RUNTIME/config.toml"
+.venv/bin/python scripts/service.py --install \
+  --python "$ARBWATCH_RUNTIME/venv/bin/python" \
+  --working-directory "$ARBWATCH_RUNTIME" \
+  --config "$ARBWATCH_RUNTIME/config.toml"
+"$ARBWATCH_RUNTIME/venv/bin/python" -m arbwatch status --config "$ARBWATCH_RUNTIME/config.toml"
 ```
 
-Without `--install`, the helper only generates a plist under `data/`. Installing
+This uses a non-editable wheel: later source edits do not change the service.
+The runtime has its own config, data, logs, and SQLite database. Relative snapshot
+paths resolve there; configure producers accordingly. Do not copy live databases.
+No OS privacy/security setting needs to be changed for this layout.
+
+Omit `--install` to generate a plist under the checkout's `data/`. Installing
 writes `~/Library/LaunchAgents/com.arbwatch.paper.plist`, starts it now, and starts
-it again at user login. launchd restarts it if the process exits, throttled to
-avoid a tight restart loop. This is a **per-user login agent**, not a root daemon:
-after a reboot, log in. FileVault may require unlocking before login.
+it again at user login. The installer waits for a fresh scanner heartbeat and
+fails visibly if registration succeeds but the application does not start.
+launchd restarts it on process exit, with a 30-second throttle. This is a per-user
+login agent, not a root daemon: after a reboot, log in. FileVault may require
+unlocking before login. Login/reboot behavior still needs on-device testing.
 
 Enable macOS's setting that prevents automatic sleep when the display is off
 while connected to power. Display sleep is fine; computer sleep stops scanning.
@@ -75,8 +95,9 @@ Snapshot mode becomes degraded if fewer than two fresh, verified, usable books
 remain. The status command detects a dead process via heartbeat age. No separate
 external watchdog exists yet; a dead daemon cannot send its own outage alert.
 
-Stop the service before upgrading with `git pull` and reinstalling the package.
-Restart and inspect health. Do not run a foreground instance against the same
+Stop the service before upgrading. Rebuild the wheel and install it into the
+runtime venv with `pip install --force-reinstall --no-deps dist/arbwatch-0.1.0-py3-none-any.whl`,
+then rerun the installation command above and inspect health. Do not run a foreground instance against the same
 data directory while the service owns it. Moving the repo/venv requires service
 reinstallation. Back up configuration separately; database files are local and
 are never pushed to GitHub.

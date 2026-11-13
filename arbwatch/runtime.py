@@ -2,6 +2,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import tempfile
 
 
 @contextmanager
@@ -39,6 +40,17 @@ def instance_lock(path: Path):
 
 
 def write_status(path: Path, data: dict):
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(temp, path)
+    # Unique sibling files keep concurrent research captures atomic as well.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=path.name + ".", suffix=".tmp", delete=False) as f:
+        temp = Path(f.name)
+        try:
+            json.dump(data, f, indent=2, allow_nan=False)
+        except BaseException:
+            f.close()
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
