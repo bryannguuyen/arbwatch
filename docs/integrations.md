@@ -84,3 +84,19 @@ look profitable. Never flip the flags to manufacture actionable output.
 credentials. Tests replay them offline and exercise synthetic malformed depth,
 suspension, old/future timestamps, network failure, and full-book replacement.
 Streaming gaps/reconnects remain future work, not a property of this REST adapter.
+
+## Notification navigation links
+
+NBA winner captures include `market_url` for each YES/NO book. Kalshi uses the
+market/event identifiers with `op_market_ticker` and `op_order_side`; Polymarket
+US uses the sports event route with `marketSlug` and its matching `marketSides.id`
+selected using the boolean `long` field. The patterns were observed on the
+[Kalshi NBA page](https://kalshi.com/markets/kxnbagame/x/kxnbagame-26nov13nykind?op_market_ticker=KXNBAGAME-26NOV13NYKIND-IND&op_order_side=yes)
+and [Polymarket US website](https://polymarket.us/sports/nba/nba-ny-ind-2026-11-13)
+on November 13, 2026. These are website navigation conventions, not a guaranteed
+stable order-entry API. App versions may handle the links differently.
+
+Unknown shapes or ambiguous side IDs receive no generated URL. User-supplied
+snapshot URLs are validated against the venue's HTTPS hostname but the producer
+still owns correct market/side mapping. Links do not mark rules or fees verified,
+do not prefill dollar amounts, and cannot execute trades.

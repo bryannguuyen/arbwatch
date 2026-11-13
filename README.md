@@ -77,24 +77,59 @@ network access cannot provide continuous service. See [24/7 operation](docs/oper
 
 ## Notifications
 
-In `config.toml`, set `notifications.ntfy_url` to an HTTPS private topic URL and
-put a token authorized for that topic in `ARBWATCH_NTFY_TOKEN` in the process
-environment. No real credentials belong in Git. For foreground execution:
+The macOS LaunchAgent runs independently of Codex and Terminal. Keep the Mac
+awake, logged in, and online. Display sleep/screen locking is fine. It notifies
+on new or materially improved candidates; unchanged prices do not notify every poll.
+The current daemon is still a demo, not a live picks service.
+
+In the **runtime** `config.toml`, choose one notification mode:
+
+```toml
+[notifications]
+ntfy_url = "https://ntfy.sh/YOUR_LONG_RANDOM_TOPIC"
+auth_mode = "anonymous"
+```
+
+This free setup needs no account/token and works across service restarts. Treat
+the random topic as a secret: anyone who knows it can subscribe or publish.
+A token sent to an unreserved topic does not by itself make that topic private.
+For an access-controlled topic use `auth_mode = "token"` (the default), with the
+authorized token in the configured `token_env` environment variable. Never put
+actual tokens or topic URLs in Git. See [operations](docs/operations.md) for the
+limitations of token injection into login services.
+
+Subscribe to the same server/topic in the ntfy iPhone app and allow notifications.
+Then restart the service so it reloads configuration, and send an explicit test:
 
 ```bash
-export ARBWATCH_NTFY_TOKEN='YOUR_TOKEN'
+python -m arbwatch notify-preview
+python -m arbwatch notify-test --config /path/to/runtime/config.toml
 ```
 
-```powershell
-$env:ARBWATCH_NTFY_TOKEN = 'YOUR_TOKEN'
-```
+`notify-preview` displays the synthetic notification without sending anything.
+`notify-test` bypasses candidate deduplication, sends a labeled delivery test,
+and never places orders. Optional `--yes-url` (Kalshi) and `--no-url` (Polymarket
+US) let you check phone navigation. Server acceptance does not prove phone receipt.
+Observer mode never publishes, including delivery tests.
 
-Observer mode never publishes. Empty `ntfy_url` disables notifications. A missing
-token fails delivery, not scanning. Delivery failure is recorded, and old alerts
-are not retried: replaying stale prices would be misleading. A network timeout
-can mean delivery is unknown. `sent` means ntfy accepted it, not that an iPhone
-displayed it. Hosted ntfy is the easiest initial iOS path; self-hosting requires
-the documented upstream push configuration.
+Candidate messages contain the settlement group, both market IDs and sides,
+quantity, total hypothetical cost and conditional paper profit. When available,
+**Open YES market** and **Open NO market** actions link to the two venue markets;
+both URLs are also included in the text. Tapping the notification uses the YES
+link (or the only available link). HTTPS links may open the installed exchange
+app or the browser, depending on phone/app routing. They never submit an order
+or set its amount. Recheck the selected side, quantity and current quote.
+
+NBA winner captures now generate venue links with market/side selectors using
+observed official website routes. Other snapshot producers may supply a reviewed
+`market_url` per book. URLs must match the corresponding supported venue; no
+Polymarket International substitution. Missing links produce no buttons, and the
+fictional demo never links to a real pick. Links do not verify fees or settlement
+rules: live captures remain excluded from signals.
+
+Delivery failures are recorded, and old alerts are not retried. Quote freshness
+is checked again before sending. ntfy click/actions behavior follows its
+[publishing documentation](https://docs.ntfy.sh/publish/#action-buttons).
 
 ## Developing exchange integrations
 

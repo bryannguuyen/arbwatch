@@ -10,7 +10,7 @@ import time
 
 from . import sources
 from .config import load
-from .engine import scan, usable_book
+from .engine import Limits, scan, usable_book
 from .notify import send
 from .runtime import instance_lock, write_status
 from .store import Store
@@ -75,7 +75,7 @@ def run(cfg, once=False):
                                 store.delivery(row_id, "expired")
                                 continue
                             try:
-                                send(cfg.ntfy_url, cfg.ntfy_token_env, payload)
+                                send(cfg.ntfy_url, cfg.ntfy_token_env, payload, auth_mode=cfg.ntfy_auth_mode)
                                 store.delivery(row_id, "sent")
                             except Exception as exc:
                                 # Never log URL/token-bearing exception text. Do not
@@ -96,6 +96,7 @@ def run(cfg, once=False):
                     status = {"state": "degraded", "role": cfg.role, "mode": "paper",
                               "heartbeat_at": now, "last_read_at": last_ok,
                               "consecutive_failures": failures, "live_execution": False}
+                status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                 write_status(cfg.data_dir / "status.json", status)
                 if once:
                     print(json.dumps(status, indent=2))
@@ -110,12 +111,14 @@ def run(cfg, once=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "capture"])
+    parser.add_argument("command", choices=["run", "check", "status", "capture", "notify-test", "notify-preview"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--venue", choices=["kalshi", "polymarket_us"])
     parser.add_argument("--market", help="Exact public market ticker or slug; never an account ID")
     parser.add_argument("--output", default="data/capture.json")
+    parser.add_argument("--yes-url", help="Optional Kalshi market URL for the delivery test")
+    parser.add_argument("--no-url", help="Optional Polymarket US market URL for the delivery test")
     args = parser.parse_args(argv)
     try:
         if args.command == "capture":
@@ -125,7 +128,20 @@ def main(argv=None):
             result = capture(args.venue, args.market, Path(args.output).expanduser().resolve())
             print(f"Captured {len(result['books'])} unverified books to {args.output}; alerts disabled")
             return 0
+        if args.command == "notify-preview":
+            from .notify import message
+            body, headers = message(scan(sources.demo(1000), Limits(), 1000)[0].payload())
+            print(headers['Title'] + '\n' + body)
+            return 0
         cfg = load(args.config)
+        if args.command == "notify-test":
+            if cfg.role != "primary" or not cfg.ntfy_url:
+                raise ValueError("Notification test requires a primary and configured ntfy_url")
+            from .notify import send_test
+            send_test(cfg.ntfy_url, cfg.ntfy_token_env, auth_mode=cfg.ntfy_auth_mode,
+                      yes_url=args.yes_url, no_url=args.no_url)
+            print("ntfy accepted the test. Confirm receipt and market-link routing on your phone.")
+            return 0
         if args.command == "check":
             print(f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}")
             return 0

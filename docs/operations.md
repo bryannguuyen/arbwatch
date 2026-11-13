@@ -44,7 +44,12 @@ while connected to power. Display sleep is fine; computer sleep stops scanning.
 Do not enable automatic login just to run this service. A boot-time system
 service is a separate deployment option, not included here.
 
-If using ntfy, the job needs the token in its launchd environment. A terminal's
+For the free random-topic setup, set `notifications.auth_mode="anonymous"` and
+`ntfy_url` in the runtime config; no environment token is needed. Subscribe in
+ntfy on the phone, then restart the service. The topic is a bearer secret, not
+an access-controlled private topic. Never use a generic guessable topic.
+
+If using token authentication, the job needs the token in its launchd environment. A terminal's
 `export` is not automatically inherited by launchd. For the current login
 session, set `launchctl setenv ARBWATCH_NTFY_TOKEN "$ARBWATCH_NTFY_TOKEN"` after
 securely loading it in the shell, then restart the job. This is not persistent
@@ -85,7 +90,8 @@ Stop/uninstall:
 
 ## Health and logs
 
-- `data/status.json`: atomic heartbeat, role, mode, source state, usable book count.
+- `data/status.json`: atomic heartbeat, role, mode, source state, usable book count,
+  and `notifications_enabled` (configured to publish; not proof of phone delivery).
 - `data/arbwatch.log`: 2 MB per file with three rotated backups.
 - `data/arbwatch.db`: SQLite signal state and paper observations, retained 30 days.
 - `data/instance.lock`: OS lock; the file can remain after exit without blocking.

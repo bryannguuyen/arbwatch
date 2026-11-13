@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import math
 
+from .links import market_url
+
 
 def money(value: object) -> Decimal:
     if isinstance(value, (float, bool)):
@@ -43,8 +45,10 @@ class Book:
     rules_verified: bool = False
     tradable: bool = True
     healthy: bool = True
+    market_url: str | None = None
 
     def __post_init__(self):
+        market_url(self.venue, self.market_url)
         if not all(isinstance(v, str) and v.strip() for v in
                    (self.venue, self.liquidity_pool, self.market_id, self.settlement_group)):
             raise ValueError("Missing market identity")
@@ -87,4 +91,5 @@ class Book:
                               else money(raw["fee_per_contract"])),
             rules_verified=raw.get("rules_verified", False),
             tradable=raw.get("tradable", False), healthy=raw.get("healthy", False),
+            market_url=raw.get("market_url"),
         )

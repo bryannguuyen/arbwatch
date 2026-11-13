@@ -17,5 +17,6 @@ max_skew_seconds = 2
 [notifications]
 ntfy_url = "" # HTTPS private-topic URL, e.g. https://ntfy.sh/YOUR_PRIVATE_TOPIC
 token_env = "ARBWATCH_NTFY_TOKEN"
+auth_mode = "token" # Use "anonymous" explicitly for a free, random ntfy topic.
 cooldown_seconds = 60
 min_profit_improvement = "1.00"

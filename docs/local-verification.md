@@ -53,9 +53,10 @@ Verified:
 - Uninstall removes the launchd job and plist; graceful shutdown writes `stopped`.
 - Reinstallation starts the daemon again from the built wheel.
 
-The final installed service is `com.arbwatch.paper`. It uses the runtime's
+At the end of the initial verification, the installed service was `com.arbwatch.paper`. It uses the runtime's
 `config.toml` with `source="demo"`, `role="primary"`, and notifications disabled.
-It is left running and registered to launch at user login. The development
+It was left running and registered to launch at user login. Later notification setup
+is recorded in docs/notifications-verification.md. The development
 checkout's `config.toml` is separate. Runtime data is outside the repository.
 See operations.md for status, upgrades and uninstall commands.
 

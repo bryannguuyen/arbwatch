@@ -14,6 +14,7 @@ import time
 import urllib.request
 
 from .models import Book, Level, money
+from .links import nba_market_url
 from .notify import NoRedirect
 from .runtime import write_status
 
@@ -130,7 +131,8 @@ def normalize(venue: str, market_id: str, metadata: Response, orderbook: Respons
         raise ValueError('Unsupported venue')
     return [Book(venue, venue, market_id, f'unreviewed:{venue}:{market_id}', side,
                  observed, asks, None, rules_verified=False, tradable=tradable,
-                 healthy=healthy) for side, asks in (('yes', yes), ('no', no))]
+                 healthy=healthy, market_url=nba_market_url(venue, market, side))
+            for side, asks in (('yes', yes), ('no', no))]
 
 
 def book_dict(book: Book) -> dict:
@@ -141,6 +143,7 @@ def book_dict(book: Book) -> dict:
         'asks': [[str(level.price), level.quantity] for level in book.levels],
         'fee_per_contract': None, 'rules_verified': False,
         'tradable': book.tradable, 'healthy': book.healthy,
+        'market_url': book.market_url,
     }
 
 

@@ -21,6 +21,7 @@ class Config:
     ntfy_token_env: str
     cooldown_seconds: float
     improvement: Decimal
+    ntfy_auth_mode: str = "token"
 
 
 def load(path: str | Path) -> Config:
@@ -65,6 +66,9 @@ def load(path: str | Path) -> Config:
         raise ValueError("Invalid polling, freshness or improvement setting")
     url = n.get("ntfy_url", "")
     token_env = n.get("token_env", "ARBWATCH_NTFY_TOKEN")
+    auth_mode = n.get("auth_mode", "token")
+    if auth_mode not in ("token", "anonymous"):
+        raise ValueError("notifications.auth_mode must be token or anonymous")
     if not isinstance(url, str) or not isinstance(token_env, str) or not token_env.strip():
         raise ValueError("Notification URL and token environment name must be strings")
     if url:
@@ -77,4 +81,4 @@ def load(path: str | Path) -> Config:
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement)
+                  cooldown, improvement, auth_mode)

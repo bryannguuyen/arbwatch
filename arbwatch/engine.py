@@ -48,6 +48,7 @@ class Candidate:
             "kind": "PAPER_CANDIDATE", "settlement_group": self.yes.settlement_group,
             "yes_venue": self.yes.venue, "yes_market": self.yes.market_id,
             "no_venue": self.no.venue, "no_market": self.no.market_id,
+            "yes_market_url": self.yes.market_url, "no_market_url": self.no.market_url,
             "quantity": self.quantity, "yes_cost": str(self.yes_cost),
             "no_cost": str(self.no_cost), "fees": str(self.fees),
             "total_cost": str(self.cost), "conditional_profit": str(self.profit),
