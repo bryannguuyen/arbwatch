@@ -37,3 +37,16 @@ The Mac's AC power configuration reported `sleep=0` during setup. Background
 scanning does not require Codex or Terminal to remain open. Logout, shutdown,
 manual sleep and network loss still interrupt this per-user service. Display
 locking is fine; reboot/login behavior has not been reverified.
+
+## Deployment evidence
+
+The updated wheel was installed into the existing Application Support runtime,
+and `com.arbwatch.paper` restarted with a fresh healthy heartbeat and
+`notifications_enabled=true`. Its config uses the newly generated topic.
+A temporary one-shot LaunchAgent invoked the installed `notify-test` command
+without a terminal environment; ntfy accepted the linked test and the job exited
+0. The temporary job/plist were removed afterward. The scanner remains running.
+
+All 12 hosted jobs passed on implementation commit `ca79a5c` (45 tests per job,
+Linux/macOS/Windows and Python 3.11–3.14):
+[CI run](https://github.com/iambadathis200/arbwatch/actions/runs/43530876123).
