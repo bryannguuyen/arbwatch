@@ -76,10 +76,12 @@ scanner purposes. Captures establish public REST access and normalization only.
 
 Private repository: https://github.com/iambadathis200/arbwatch
 
-The workflow covers Linux/macOS/Windows with Python 3.11–3.14, tests, package
-installation, CLI config validation, and wheel building. See the repository's
-Actions results for the actual outcomes; a workflow definition is not evidence
-that all platforms passed.
+All 12 hosted jobs passed on commit `67f4923`: Linux/macOS/Windows with Python
+3.11–3.14, each running the 37 tests, package installation, CLI config validation,
+and wheel building. [Successful run](https://github.com/iambadathis200/arbwatch/actions/runs/43526556613).
+The first run exposed a Unix-only path assertion in the original Windows test;
+the corrected assertion passed on every platform. Simulated HTTP errors are also
+closed explicitly to avoid a Python 3.14 test resource warning.
 
 Not tested in this session: reboot/login, extended uptime, sleeping/waking,
 Windows Task Scheduler registration, actual iPhone push receipt, persistent
