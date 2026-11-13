@@ -1,0 +1,21 @@
+# Copy to config.toml. This release NEVER places real orders.
+mode = "paper"
+role = "primary" # On the second machine use "observer".
+source = "demo" # "snapshot" consumes complete timestamped JSON snapshots.
+snapshot_path = "data/books.json"
+data_dir = "data" # Resolved relative to this config; keep local to each machine.
+poll_seconds = 2
+
+[risk]
+max_contracts = 100
+max_cost = "100.00"
+min_profit = "1.00"
+min_roi = "0.01" # 1% of all-in purchase cost
+max_age_seconds = 5
+max_skew_seconds = 2
+
+[notifications]
+ntfy_url = "" # HTTPS private-topic URL, e.g. https://ntfy.sh/YOUR_PRIVATE_TOPIC
+token_env = "ARBWATCH_NTFY_TOKEN"
+cooldown_seconds = 60
+min_profit_improvement = "1.00"

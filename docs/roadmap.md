@@ -1,0 +1,37 @@
+# Roadmap
+
+## v0.1 — included foundation
+
+- [x] Portable daemon with demo and normalized snapshot sources.
+- [x] Decimal calculations and order-book depth sizing.
+- [x] Freshness, feed health, fee presence and rules-verification gates.
+- [x] Persistent paper observations and ntfy notification support.
+- [x] Primary/observer convention and local process locking.
+- [x] Native startup helpers and cross-platform CI definition.
+- [x] Offline matched/partial-fill reconciliation tests.
+
+## v0.2 — useful live research
+
+- [ ] Read-only Kalshi and Polymarket US streaming adapters.
+- [ ] Versioned, reviewed NBA pregame winner-contract mappings.
+- [ ] Exact fee engines validated against order previews.
+- [ ] Secret storage using macOS Keychain / Windows Credential Manager.
+- [ ] Capture/replay stream and opportunity-survival measurements.
+- [ ] Local read-only opportunity UI with expiration/revalidation.
+- [ ] Outage watchdog independent from the scanner.
+- [ ] ProphetX and eligible Novig integrations.
+- [ ] Verify authorized FanDuel Predicts / DraftKings Predictions feeds.
+
+## v0.3 — controlled execution research
+
+- [ ] Sandbox execution adapters; order-state persistence and reconciliation.
+- [ ] Idempotent submission and timeout/duplicate-fill recovery.
+- [ ] Balance reservations across simultaneous candidates.
+- [ ] Approved venue eligibility and exact settlement exception handling.
+- [ ] Explicit partial-fill recovery policies and loss/exposure budgets.
+- [ ] Single authoritative execution service or properly fenced coordination.
+- [ ] User-approved live configuration and operating limits before enabling any
+      real order submission; none is enabled by a mere config toggle today.
+
+No target profitability or completion date is promised. Cross-platform unit
+tests do not substitute for prolonged feed, network-failure and execution tests.

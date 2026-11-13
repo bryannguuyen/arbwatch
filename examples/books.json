@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "books": [
+    {
+      "venue": "DEMO_A",
+      "liquidity_pool": "demo_pool_a",
+      "market_id": "fictional_yes",
+      "settlement_group": "demo_game_full_ot_v1",
+      "outcome": "yes",
+      "observed_at": 1000,
+      "asks": [["0.46", 100]],
+      "fee_per_contract": "0.01",
+      "rules_verified": true,
+      "tradable": true,
+      "healthy": true
+    },
+    {
+      "venue": "DEMO_B",
+      "liquidity_pool": "demo_pool_b",
+      "market_id": "fictional_no",
+      "settlement_group": "demo_game_full_ot_v1",
+      "outcome": "no",
+      "observed_at": 1000,
+      "asks": [["0.50", 100]],
+      "fee_per_contract": "0.005",
+      "rules_verified": true,
+      "tradable": true,
+      "healthy": true
+    }
+  ]
+}
