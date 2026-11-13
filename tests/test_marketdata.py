@@ -1,6 +1,5 @@
 """Public API normalization, failure and replay tests; no network in CI."""
 from copy import deepcopy
-from dataclasses import replace
 from decimal import Decimal as D
 import json
 from pathlib import Path
@@ -120,6 +119,8 @@ class MarketDataTests(unittest.TestCase):
                 capture('kalshi', 'NBA-TEST', output)
             previous = output.read_bytes()
             for failure in [URLError('offline'), TimeoutError(), HTTPError(BASES['kalshi'], 429, 'rate limit', {}, None)]:
+                if isinstance(failure, HTTPError):
+                    self.addCleanup(failure.close)
                 with patch('arbwatch.marketdata.get_public', side_effect=failure):
                     with self.assertRaises(OSError): capture('kalshi', 'NBA-TEST', output)
                 self.assertEqual(output.read_bytes(), previous)

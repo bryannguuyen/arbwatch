@@ -98,7 +98,7 @@ class RuntimeTests(unittest.TestCase):
         ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
         self.assertEqual(root.find(".//t:ExecutionTimeLimit", ns).text, "PT0S")
         self.assertEqual(root.find(".//t:Command", ns).text, str(python))
-        self.assertIn('"/path with spaces/config.toml"', root.find(".//t:Arguments", ns).text)
+        self.assertIn(f'"{config}"', root.find(".//t:Arguments", ns).text)
 
     def test_cli_smoke(self):
         path = self.path / "config.toml"
