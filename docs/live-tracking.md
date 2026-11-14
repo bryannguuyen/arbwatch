@@ -98,6 +98,10 @@ and validated fees. No account secrets were requested or collected.
   Tests include an apparently profitable spread that still cannot notify,
   malformed/duplicate matching, tipoff expiry, fee rounding/overrides, pagination,
   429 backoff, suspension, stale quotes, and outage recovery.
+- All 12 hosted macOS/Windows/Linux × Python 3.11–3.14 jobs passed tests,
+  installation, config checks and wheel builds for implementation commit
+  `ee46e797bd9a735a2438563146c796dbd0c020e6`:
+  [GitHub Actions run](https://github.com/iambadathis200/arbwatch/actions/runs/43547612079).
 - Built `arbwatch-0.2.0-py3-none-any.whl`; SHA-256
   `c8ea888c2a3e357862a566e7886b98036c71e83768c1941dea3525111556f20e`.
 - Installed that wheel into the existing Application Support runtime and changed
