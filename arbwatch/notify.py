@@ -78,14 +78,17 @@ def send(url: str, token_env: str, payload: dict, *, auth_mode='token'):
     publish(url, token_env, body, headers, auth_mode=auth_mode)
 
 
-def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_url=None):
+def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_url=None, source='demo'):
     headers, links = link_headers({
         'yes_venue': 'kalshi', 'no_venue': 'polymarket_us',
         'yes_market_url': yes_url, 'no_market_url': no_url,
     })
     headers.update({'Title': 'Arbwatch delivery test', 'Priority': 'default'})
+    description = ('Live public prices are being tracked; this test is not a pick.' if source == 'live'
+                   else 'The scanner uses fictional demo prices, not live picks.' if source == 'demo'
+                   else 'The scanner reads supplied snapshots; this test is not a pick.')
     body = ('TEST ONLY: Arbwatch notifications are connected.\n'
-            'The scanner currently uses fictional demo prices, not live picks.\n'
+            + description + '\n'
             'Any attached market links are navigation examples, not an arbitrage signal.\n'
             'No orders were submitted.')
     if links:

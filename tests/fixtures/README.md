@@ -13,3 +13,10 @@ an isolated settlement group. Replay does not update observation timestamps.
 `test_marketdata.py` separately creates small synthetic responses for error and
 normalization tests. The capture format uses decimal strings after normalization;
 the raw HTTP body retains the venue's original numeric representation.
+# Continuous live tracking fixture
+
+`nba_live.json` contains one matched pregame NBA market from each public API,
+their raw order books and public fee metadata captured on this Mac on November
+13, 2026 Pacific. Request/receipt times and original exchange timestamps remain
+unchanged. No credentials or account data are included. The fixture establishes
+identity matching and decoding, not equivalent settlement or executable profit.

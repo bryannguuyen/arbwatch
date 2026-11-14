@@ -14,6 +14,8 @@
 
 - [x] Public Kalshi/Polymarket US REST capture, raw fixtures and conservative normalization.
 - [x] Installed-wheel macOS deployment with heartbeat verification and native lifecycle evidence.
+- [x] Continuous public NBA pregame discovery/polling, identity matching and explicit alert blockers.
+- [x] Depth-sensitive public fee estimates; these are not verified account fees.
 
 - [ ] Read-only Kalshi and Polymarket US streaming adapters.
 - [ ] Versioned, reviewed NBA pregame winner-contract mappings.

@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 from .models import Book, Level, money
 from .links import nba_market_url
@@ -42,10 +43,14 @@ class Response:
 
 def get_public(url: str) -> Response:
     """One bounded GET, no retries, redirects, credentials, or cached fallback."""
-    if not any(url.startswith(base + '/') for base in BASES.values()):
+    parsed = urlsplit(url)
+    bases = (*BASES.values(), 'https://gateway.polymarket.us/v2')
+    if (not any(url.startswith(base + '/') for base in bases)
+            or parsed.username or parsed.password or parsed.fragment
+            or any(c.isspace() or ord(c) < 32 for c in url)):
         raise ValueError('Only documented public venue endpoints are allowed')
     request = urllib.request.Request(url, headers={
-        'Accept': 'application/json', 'User-Agent': 'arbwatch/0.1 public-research',
+        'Accept': 'application/json', 'User-Agent': 'arbwatch/0.2 public-research',
         'Cache-Control': 'no-cache',
     }, method='GET')
     started = time.time()

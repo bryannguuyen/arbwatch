@@ -6,6 +6,7 @@ import tomllib
 
 from .engine import Limits
 from .models import money
+from .live import LiveSettings
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Config:
     cooldown_seconds: float
     improvement: Decimal
     ntfy_auth_mode: str = "token"
+    live: LiveSettings = LiveSettings()
 
 
 def load(path: str | Path) -> Config:
@@ -32,12 +34,13 @@ def load(path: str | Path) -> Config:
         raise ValueError("Live execution is not implemented. mode must be paper.")
     role = raw.get("role", "observer")
     source = raw.get("source", "demo")
-    if role not in ("primary", "observer") or source not in ("demo", "snapshot"):
+    if role not in ("primary", "observer") or source not in ("demo", "snapshot", "live"):
         raise ValueError("Invalid role or source")
     r = raw.get("risk", {})
     n = raw.get("notifications", {})
-    if not isinstance(r, dict) or not isinstance(n, dict):
-        raise ValueError("risk and notifications must be TOML tables")
+    live = raw.get("live", {})
+    if any(not isinstance(t, dict) for t in (r, n, live)):
+        raise ValueError("risk, notifications and live must be TOML tables")
     for name in ("snapshot_path", "data_dir"):
         if name in raw and (not isinstance(raw[name], str) or not raw[name].strip()):
             raise ValueError(f"{name} must be a nonempty path string")
@@ -64,6 +67,13 @@ def load(path: str | Path) -> Config:
     improvement = money(n.get("min_profit_improvement", "1"))
     if poll < 0.1 or limit.max_age_seconds <= 0 or improvement <= 0:
         raise ValueError("Invalid polling, freshness or improvement setting")
+    settings = LiveSettings(timing(live.get('discovery_seconds', 60)),
+                            timing(live.get('horizon_hours', 48)), live.get('max_games', 20))
+    if (not 30 <= settings.discovery_seconds <= 300 or not 1 <= settings.horizon_hours <= 168
+            or type(settings.max_games) is not int or not 1 <= settings.max_games <= 25
+            or (source == 'live' and poll < 5)):
+        raise ValueError('Live tracking requires poll_seconds >= 5, discovery_seconds 30..300, '
+                         'horizon_hours 1..168 and max_games 1..25')
     url = n.get("ntfy_url", "")
     token_env = n.get("token_env", "ARBWATCH_NTFY_TOKEN")
     auth_mode = n.get("auth_mode", "token")
@@ -81,4 +91,4 @@ def load(path: str | Path) -> Config:
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement, auth_mode)
+                  cooldown, improvement, auth_mode, settings)

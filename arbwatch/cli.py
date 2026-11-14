@@ -56,16 +56,24 @@ def run(cfg, once=False):
         last_ok = None
         status = {}
         logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
+        live = None
+        if cfg.source == 'live':
+            from .live import LiveTracker
+            live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
         try:
             while not stop.is_set():
                 now = time.time()
                 try:
-                    books = sources.demo(now) if cfg.source == "demo" else sources.snapshot(cfg.snapshot_path)
+                    if live is not None:
+                        books = live.poll()
+                    else:
+                        books = sources.demo(now) if cfg.source == "demo" else sources.snapshot(cfg.snapshot_path)
                     now = time.time()
                     candidates = scan(books, cfg.limits, now)
                     emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
-                    failures = 0
-                    last_ok = now
+                    failures = failures + 1 if live and live.report['state'] == 'degraded' else 0
+                    if not live or live.report['markets_received']:
+                        last_ok = now
                     for row_id, payload in emitted:
                         logger.info("PAPER %s", json.dumps(payload))
                         if cfg.role == "primary" and cfg.ntfy_url:
@@ -89,18 +97,32 @@ def run(cfg, once=False):
                               "last_read_at": last_ok, "books": len(books),
                               "usable_books": usable, "candidates": len(candidates),
                               "live_execution": False}
+                    if live:
+                        status.update({
+                            'state': live.report['state'], 'tracking': 'live_prices',
+                            'transport': 'public_rest', 'scope': live.report['scope'],
+                            'matched_games': live.report['matched_games'],
+                            'markets_received': live.report['markets_received'],
+                            'discovery_at': live.report['discovery_at'],
+                            'alert_blockers': live.report['alert_blockers'],
+                            'arbitrage_alerts_eligible': False,
+                            'cycle_seconds': live.report.get('cycle_seconds'),
+                            'poll_delay_seconds': cfg.poll_seconds,
+                            'consecutive_failures': failures,
+                        })
                 except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                     failures += 1
                     # Do not reset deduplication state when input is unavailable.
                     logger.warning("Source unavailable (%s); no candidates emitted", type(exc).__name__)
                     status = {"state": "degraded", "role": cfg.role, "mode": "paper",
+                              "source": cfg.source, "books": 0, "usable_books": 0, "candidates": 0,
                               "heartbeat_at": now, "last_read_at": last_ok,
                               "consecutive_failures": failures, "live_execution": False}
                 status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                 write_status(cfg.data_dir / "status.json", status)
                 if once:
                     print(json.dumps(status, indent=2))
-                    return 0 if status["state"] == "ok" else 1
+                    return 0 if status["state"] in ('ok', 'idle') else 1
                 stop.wait(min(60, cfg.poll_seconds * (2 ** min(failures, 5))))
         finally:
             store.close()
@@ -111,7 +133,7 @@ def run(cfg, once=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "capture", "notify-test", "notify-preview"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--venue", choices=["kalshi", "polymarket_us"])
@@ -139,20 +161,21 @@ def main(argv=None):
                 raise ValueError("Notification test requires a primary and configured ntfy_url")
             from .notify import send_test
             send_test(cfg.ntfy_url, cfg.ntfy_token_env, auth_mode=cfg.ntfy_auth_mode,
-                      yes_url=args.yes_url, no_url=args.no_url)
+                      yes_url=args.yes_url, no_url=args.no_url, source=cfg.source)
             print("ntfy accepted the test. Confirm receipt and market-link routing on your phone.")
             return 0
         if args.command == "check":
             print(f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}")
             return 0
-        if args.command == "status":
-            status = json.loads((cfg.data_dir / "status.json").read_text(encoding="utf-8"))
-            age = time.time() - status["heartbeat_at"]
+        if args.command in ('status', 'markets'):
+            filename = 'live.json' if args.command == 'markets' else 'status.json'
+            status = json.loads((cfg.data_dir / filename).read_text(encoding="utf-8"))
+            age = time.time() - status['updated_at' if args.command == 'markets' else 'heartbeat_at']
             status["heartbeat_age_seconds"] = round(age, 2)
             if age < 0 or age > max(90, cfg.poll_seconds * 3):
                 status["state"] = "stale"
             print(json.dumps(status, indent=2))
-            return 0 if status["state"] == "ok" else 1
+            return 0 if status["state"] in ('ok', 'idle') else 1
         return run(cfg, args.once)
     except (OSError, ValueError, RuntimeError, ArithmeticError, KeyError, TypeError) as exc:
         print(f"Cannot start: {type(exc).__name__}: {exc}")

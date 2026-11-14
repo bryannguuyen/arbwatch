@@ -4,11 +4,12 @@ A small, cross-platform foundation for researching prediction-market arbitrage.
 Runs natively on macOS (including Apple Silicon), Windows, and Linux with Python
 3.11+. No runtime packages, Docker, GPU, or paid data feed are needed for the demo.
 
-**Status: paper research starter.** Continuous scanning uses synthetic data or
-normalized JSON snapshots. A public REST capture command now reads Kalshi and
-Polymarket US books for adapter research. Streaming feeds, verified cross-venue
-matching, and order placement remain unimplemented; this does not yet find
-actionable opportunities on your accounts.
+**Status: live price research, no actionable arbitrage alerts.** `source="live"`
+continuously discovers and polls real Kalshi and Polymarket US NBA pregame books.
+It matches game/team identities and calculates depth-aware public fee estimates.
+Settlement exceptions, missing Kalshi source timestamps and unverified account
+fees prevent these comparisons from becoming trade alerts. Demo and supplied
+snapshots remain available. No streaming feed or order placement is implemented.
 
 ## Included
 
@@ -22,6 +23,8 @@ actionable opportunities on your accounts.
 - macOS LaunchAgent and Windows Task Scheduler generation/installation.
 - Offline fill reconciliation for full, partial, and one-sided fills.
 - GitHub Actions test matrix for macOS, Windows, Linux and Python 3.11–3.14.
+- Live NBA discovery, bounded public polling, market links, comparison reports,
+  explicit alert blockers, rate-limit backoff, and outage recovery.
 
 ## Quick start: macOS
 
@@ -57,7 +60,33 @@ Unchanged candidates are not repeatedly announced. Press Ctrl+C to stop.
 
 Check a background process with `python -m arbwatch status` using the same venv
 and `--config` path. Exit codes: 0 healthy/success, 1 degraded/stopped/stale,
-2 configuration/startup failure. A `--once` run exits and leaves status `stopped`.
+2 configuration/startup failure. Live `idle` (no pregame games in scope) also
+exits 0. A `--once` run exits and leaves status `stopped`.
+
+## Live price tracking
+
+Set these **top-level** values in your runtime config and restart the service:
+
+```toml
+mode = "paper"
+source = "live"
+poll_seconds = 5
+
+[live]
+discovery_seconds = 60
+horizon_hours = 48
+max_games = 20
+```
+
+No API keys or paid feeds are required. Each cycle reads fresh complete books;
+five seconds is the delay **after** the cycle, not a streaming latency guarantee.
+Games leave the watchlist at tipoff. Run `python -m arbwatch markets --config PATH`
+to see tracked games, prices, market links, fee estimates, and alert blockers.
+`status` reports feed health separately from `arbitrage_alerts_eligible`.
+
+The latest report is `data/live.json`; bounded latest raw responses and metadata
+are in `data/live-raw.json`. Neither file is committed. See
+[live tracking details](docs/live-tracking.md) for scope and verification.
 
 ## Run on your Mac mini and PC
 
@@ -80,7 +109,8 @@ network access cannot provide continuous service. See [24/7 operation](docs/oper
 The macOS LaunchAgent runs independently of Codex and Terminal. Keep the Mac
 awake, logged in, and online. Display sleep/screen locking is fine. It notifies
 on new or materially improved candidates; unchanged prices do not notify every poll.
-The current daemon is still a demo, not a live picks service.
+Live tracking sends no pick alerts while the eligibility checks are unresolved.
+Notification delivery tests remain available.
 
 In the **runtime** `config.toml`, choose one notification mode:
 
@@ -134,7 +164,8 @@ is checked again before sending. ntfy click/actions behavior follows its
 ## Developing exchange integrations
 
 Target venues: Kalshi, Polymarket US, ProphetX, Novig, FanDuel Predicts, and
-DraftKings Predictions. Kalshi and Polymarket US have read-only REST capture adapters; the others remain planned. See
+DraftKings Predictions. Kalshi and Polymarket US have public live polling and
+read-only REST capture adapters; the others remain planned. See
 [integration plan](docs/integrations.md), [architecture](docs/architecture.md),
 and [roadmap](docs/roadmap.md).
 

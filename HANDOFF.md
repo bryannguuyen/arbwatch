@@ -254,3 +254,9 @@ The archive above is preserved as historical context. See
 37-test suite, installed-wheel deployment, native launchd evidence, public REST
 capture adapters, and private GitHub repository. Operations and integration docs
 now describe the current implementation and remaining limitations.
+
+The later v0.2 continuation replaced the installed demo with continuous public
+NBA pregame polling. See [live tracking](docs/live-tracking.md) for matching,
+fee estimates, 63-test/wheel/native restart evidence, and the explicit blockers
+that still prevent these live price comparisons from becoming pure-arbitrage
+alerts. The user has no API keys; no secrets or trading authorization were added.

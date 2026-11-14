@@ -113,14 +113,14 @@ def main():
             subprocess.run(["schtasks", "/Run", "/TN", "ArbwatchPaper"], check=True)
         # Registration alone does not prove launchd/Task Scheduler can access
         # the working directory, interpreter, or config under OS permissions.
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             result = subprocess.run([str(python), "-m", "arbwatch", "status", "--config", str(config)],
                                     cwd=working_directory, capture_output=True, text=True, timeout=5)
             try:
                 status = json.loads(result.stdout)
                 if (isinstance(status, dict) and status.get("heartbeat_at", 0) >= started
-                        and status.get("state") in ("ok", "degraded")):
+                        and status.get("state") in ("ok", "degraded", "idle")):
                     print(f"Installed; fresh daemon heartbeat verified ({status['state']}).")
                     return
             except (ValueError, TypeError):

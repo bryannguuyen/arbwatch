@@ -1,13 +1,14 @@
 # Exchange integration plan
 
-Research checked 2026-11-13. These links establish potential integration routes,
+Research checked 2026-11-13. Live public NBA polling is now implemented; see
+[live tracking](live-tracking.md). These links establish potential integration routes,
 not proof of streaming connectivity or executable prices. Verify the current API before
 implementation; API schemas and fees change.
 
 | Venue | Official starting point | Current repository status |
 |---|---|---|
-| Kalshi | [Order books](https://docs.kalshi.com/getting_started/orderbook_responses), [WebSocket](https://docs.kalshi.com/websockets/orderbook-updates), [API index](https://docs.kalshi.com/llms.txt) | Public REST capture implemented; streaming planned |
-| Polymarket US | [Documentation](https://docs.polymarket.us/), [Orders](https://docs.polymarket.us/api-reference/orders/create-order) | Public REST capture implemented; US product only |
+| Kalshi | [Order books](https://docs.kalshi.com/getting_started/orderbook_responses), [WebSocket](https://docs.kalshi.com/websockets/orderbook-updates), [API index](https://docs.kalshi.com/llms.txt) | Public NBA polling/capture implemented; streaming planned |
+| Polymarket US | [Documentation](https://docs.polymarket.us/), [Orders](https://docs.polymarket.us/api-reference/orders/create-order) | Public NBA polling/capture implemented; US product only |
 | ProphetX | [Integration guide](https://docs.prophetx.co/docs/integration), [API access](https://docs.prophetx.co/docs/getting-api-keys) | Planned |
 | Novig | [Developer docs](https://docs.novig.com/), [Fees](https://support.novig.com/en/articles/16195057-fees-on-novig) | Planned; eligibility required |
 | FanDuel Predicts | [Product](https://www.fanduel.com/predicts) | Authorized data/trading access unverified |
