@@ -10,6 +10,9 @@ poll_seconds = 5 # Delay after each complete cycle; live mode requires at least 
 discovery_seconds = 60
 horizon_hours = 48 # Pregame games starting within this window.
 max_games = 20 # Earliest games first; capped at 25 to bound network/storage use.
+alert_policy = "strict" # "conditional" accepts normal-settlement assumptions explicitly.
+fee_profile = "unknown" # "standard_direct" only for official apps with standard direct-account fees.
+min_seconds_to_start = 60
 
 [risk]
 max_contracts = 100

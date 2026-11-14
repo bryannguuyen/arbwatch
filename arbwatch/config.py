@@ -68,12 +68,18 @@ def load(path: str | Path) -> Config:
     if poll < 0.1 or limit.max_age_seconds <= 0 or improvement <= 0:
         raise ValueError("Invalid polling, freshness or improvement setting")
     settings = LiveSettings(timing(live.get('discovery_seconds', 60)),
-                            timing(live.get('horizon_hours', 48)), live.get('max_games', 20))
+                            timing(live.get('horizon_hours', 48)), live.get('max_games', 20),
+                            live.get('alert_policy', 'strict'), live.get('fee_profile', 'unknown'),
+                            timing(live.get('min_seconds_to_start', 60)))
     if (not 30 <= settings.discovery_seconds <= 300 or not 1 <= settings.horizon_hours <= 168
             or type(settings.max_games) is not int or not 1 <= settings.max_games <= 25
             or (source == 'live' and poll < 5)):
         raise ValueError('Live tracking requires poll_seconds >= 5, discovery_seconds 30..300, '
                          'horizon_hours 1..168 and max_games 1..25')
+    if (settings.alert_policy not in ('strict', 'conditional')
+            or settings.fee_profile not in ('unknown', 'standard_direct')
+            or not 60 <= settings.min_seconds_to_start <= 3600):
+        raise ValueError('Invalid live alert policy, fee profile or pregame cutoff')
     url = n.get("ntfy_url", "")
     token_env = n.get("token_env", "ARBWATCH_NTFY_TOKEN")
     auth_mode = n.get("auth_mode", "token")

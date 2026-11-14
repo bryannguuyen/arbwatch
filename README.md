@@ -4,12 +4,13 @@ A small, cross-platform foundation for researching prediction-market arbitrage.
 Runs natively on macOS (including Apple Silicon), Windows, and Linux with Python
 3.11+. No runtime packages, Docker, GPU, or paid data feed are needed for the demo.
 
-**Status: live price research, no actionable arbitrage alerts.** `source="live"`
-continuously discovers and polls real Kalshi and Polymarket US NBA pregame books.
-It matches game/team identities and calculates depth-aware public fee estimates.
-Settlement exceptions, missing Kalshi source timestamps and unverified account
-fees prevent these comparisons from becoming trade alerts. Demo and supplied
-snapshots remain available. No streaming feed or order placement is implemented.
+**Status: live NBA tracking with opt-in conditional opportunity alerts.** Public
+Kalshi and Polymarket US books are matched by game and team. Conditional alerts
+require reviewed normal-settlement rules, confirmed standard direct-account
+fees, conservative fee allowances, fresh price evidence and a second check.
+They assume both legs fill within the displayed limits and the game settles
+normally. Cancellation payouts can differ. Strict pure-arbitrage alerts remain
+blocked for these contracts. No streaming feed or order placement is implemented.
 
 ## Included
 
@@ -17,7 +18,8 @@ snapshots remain available. No streaming feed or order placement is implemented.
 - Rejection of stale/future quotes, unhealthy feeds, unknown fees, unverified
   settlement groups, and duplicate underlying liquidity pools.
 - SQLite paper observations and persistent new/improved-opportunity deduplication.
-- Optional authenticated ntfy notifications, labeled SIMULATION ONLY.
+- ntfy notifications with both market links: SIMULATION ONLY for demo/snapshot,
+  CONDITIONAL OPPORTUNITY for qualified live pairs; token or random-topic setup.
 - Primary/observer roles, local process locking, rotating logs, health status,
   bounded backoff, graceful shutdown, and 30-day observation retention.
 - macOS LaunchAgent and Windows Task Scheduler generation/installation.
@@ -76,13 +78,19 @@ poll_seconds = 5
 discovery_seconds = 60
 horizon_hours = 48
 max_games = 20
+alert_policy = "strict" # Opt in with "conditional" only if accepting its assumptions.
+fee_profile = "unknown" # "standard_direct" for official apps with standard fees.
+min_seconds_to_start = 60
 ```
 
-No API keys or paid feeds are required. Each cycle reads fresh complete books;
+No API keys or paid feeds are required. Each cycle requests complete books and checks their age;
 five seconds is the delay **after** the cycle, not a streaming latency guarantee.
 Games leave the watchlist at tipoff. Run `python -m arbwatch markets --config PATH`
 to see tracked games, prices, market links, fee estimates, and alert blockers.
-`status` reports feed health separately from `arbitrage_alerts_eligible`.
+`status` separates feed health, `conditional_alerts_enabled`, qualified game
+counts and confirmed opportunities. `arbitrage_alerts_eligible` remains false.
+The example defaults to strict policy and an unknown fee profile; both conditional
+settings must be explicitly selected before live opportunities can notify.
 
 The latest report is `data/live.json`; bounded latest raw responses and metadata
 are in `data/live-raw.json`. Neither file is committed. See
@@ -109,7 +117,8 @@ network access cannot provide continuous service. See [24/7 operation](docs/oper
 The macOS LaunchAgent runs independently of Codex and Terminal. Keep the Mac
 awake, logged in, and online. Display sleep/screen locking is fine. It notifies
 on new or materially improved candidates; unchanged prices do not notify every poll.
-Live tracking sends no pick alerts while the eligibility checks are unresolved.
+With conditional alerts enabled, the primary sends only opportunities that pass
+price, fee, rule and recheck gates. Cached or missing evidence blocks delivery.
 Notification delivery tests remain available.
 
 In the **runtime** `config.toml`, choose one notification mode:
@@ -142,8 +151,10 @@ and never places orders. Optional `--yes-url` (Kalshi) and `--no-url` (Polymarke
 US) let you check phone navigation. Server acceptance does not prove phone receipt.
 Observer mode never publishes, including delivery tests.
 
-Candidate messages contain the settlement group, both market IDs and sides,
-quantity, total hypothetical cost and conditional paper profit. When available,
+Conditional messages contain the game, teams, venues, quantity, per-leg price
+limits, maximum total cost with fee allowances, conditional profit, recheck time
+and quote expiry. One order per leg and standard direct fees are assumed.
+Cancellation and partial-fill risks remain. Demo messages use fictional prices. When available,
 **Open YES market** and **Open NO market** actions link to the two venue markets;
 both URLs are also included in the text. Tapping the notification uses the YES
 link (or the only available link). HTTPS links may open the installed exchange
@@ -155,7 +166,8 @@ observed official website routes. Other snapshot producers may supply a reviewed
 `market_url` per book. URLs must match the corresponding supported venue; no
 Polymarket International substitution. Missing links produce no buttons, and the
 fictional demo never links to a real pick. Links do not verify fees or settlement
-rules: live captures remain excluded from signals.
+rules: standalone captures remain excluded from signals. Continuous live
+tracking uses a separate conditional qualification and revalidation path.
 
 Delivery failures are recorded, and old alerts are not retried. Quote freshness
 is checked again before sending. ntfy click/actions behavior follows its

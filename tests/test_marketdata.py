@@ -112,6 +112,12 @@ class MarketDataTests(unittest.TestCase):
                 get_public(BASES['kalshi'] + '/markets/TEST')
         with self.assertRaises(ValueError): get_public('https://other.example/markets/TEST')
 
+    def test_unsupported_kalshi_precision_cannot_undermine_fee_bound(self):
+        for rows in ([['0.12345', '10.00']], [['0.1234', '10.001']]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                levels(rows)
+        self.assertEqual(levels([['0.1234', '10.01']])[0].quantity, 10)
+
     def test_capture_outage_preserves_old_file_and_reconnect_replaces_book(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / 'books.json'

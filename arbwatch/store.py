@@ -22,13 +22,12 @@ class Store:
         """)
 
     def record(self, candidates: list[Candidate], now: float,
-               cooldown: float, improvement: Decimal) -> list[tuple[int, dict]]:
+               cooldown: float, improvement: Decimal, *, deactivate_missing=True) -> list[tuple[int, dict]]:
         emitted = []
         active_keys = {c.key for c in candidates}
         with self.db:
-            for key, in self.db.execute("SELECT key FROM signals WHERE active=1").fetchall():
-                if key not in active_keys:
-                    self.db.execute("UPDATE signals SET active=0 WHERE key=?", (key,))
+            if deactivate_missing:
+                self._deactivate_missing(active_keys)
             for c in candidates:
                 row = self.db.execute(
                     "SELECT active,last_at,last_profit FROM signals WHERE key=?", (c.key,)
@@ -51,6 +50,19 @@ class Store:
             self.db.execute("DELETE FROM observations WHERE created_at < ?", (now - 30 * 86400,))
             self.db.execute("DELETE FROM signals WHERE active=0 AND last_at < ?", (now - 86400,))
         return emitted
+
+    def deactivate_missing(self, active_keys):
+        with self.db:
+            self._deactivate_missing(active_keys)
+
+    def deactivate_keys(self, keys):
+        with self.db:
+            self.db.executemany('UPDATE signals SET active=0 WHERE key=?', ((key,) for key in keys))
+
+    def _deactivate_missing(self, active_keys):
+        for key, in self.db.execute('SELECT key FROM signals WHERE active=1').fetchall():
+            if key not in active_keys:
+                self.db.execute('UPDATE signals SET active=0 WHERE key=?', (key,))
 
     def delivery(self, row_id: int, status: str):
         with self.db:

@@ -3,7 +3,9 @@
 These point-in-time captures are NOT streaming feeds. Rules and fees always
 remain unverified, so their normalized books cannot produce scanner signals.
 """
-from dataclasses import asdict, dataclass
+from . import __version__
+
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal, ROUND_FLOOR
 import json
@@ -32,6 +34,8 @@ class Response:
     requested_at: float
     received_at: float
     body: str
+    headers: dict[str, str] = field(default_factory=dict)
+    elapsed_seconds: float | None = None
 
     def json(self):
         # Preserve decimal JSON numbers before they can become binary floats.
@@ -50,17 +54,25 @@ def get_public(url: str) -> Response:
             or any(c.isspace() or ord(c) < 32 for c in url)):
         raise ValueError('Only documented public venue endpoints are allowed')
     request = urllib.request.Request(url, headers={
-        'Accept': 'application/json', 'User-Agent': 'arbwatch/0.2 public-research',
+        'Accept': 'application/json', 'User-Agent': f'arbwatch/{__version__} public-research',
         'Cache-Control': 'no-cache',
     }, method='GET')
     started = time.time()
+    monotonic_start = time.monotonic()
     with urllib.request.build_opener(NoRedirect).open(request, timeout=10) as response:
         if response.status != 200:
             raise ValueError('Unexpected market-data status')
         body = response.read(MAX_BYTES + 1)
+        # Keep only public freshness evidence, never cookies or arbitrary headers.
+        headers = {}
+        for name in ('Date', 'Age', 'Cache-Control', 'CF-Cache-Status', 'X-Cache', 'Last-Modified'):
+            value = getattr(response, 'headers', {}).get(name)
+            if isinstance(value, str):
+                headers[name.lower()] = value
     if len(body) > MAX_BYTES:
         raise ValueError('Market-data response exceeds 2 MB')
-    result = Response(url, started, time.time(), body.decode('utf-8'))
+    result = Response(url, started, time.time(), body.decode('utf-8'), headers,
+                      time.monotonic() - monotonic_start)
     result.json()
     return result
 
@@ -93,6 +105,8 @@ def levels(rows, *, complement=False, polymarket=False) -> tuple[Level, ...]:
             price, quantity = money(row[0]), money(row[1])
         if not 0 < price < 1 or quantity <= 0:
             raise ValueError('Unsupported price or quantity')
+        if not polymarket and (price % Decimal('.0001') or quantity % Decimal('.01')):
+            raise ValueError('Unsupported Kalshi fixed-point precision')
         if complement:
             price = Decimal(1) - price
         if price in depth:

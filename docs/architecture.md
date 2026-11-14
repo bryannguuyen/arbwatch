@@ -43,6 +43,22 @@ are left to the OS supervisor. HTTP publishing has a timeout and refuses redirec
 so tokens are not sent to a new destination. Notification errors never include
 secret-bearing exception URLs in logs.
 
+## Conditional live qualification
+
+Live books keep their original conservative scanner flags. `rules` validates
+reviewed normal-settlement templates; `freshness` bounds complete REST snapshots
+using request timing and HTTP cache evidence without overwriting source change
+times. `opportunities` sizes against worst-case price limits and fee allowances.
+This path requires explicit conditional policy and a standard direct-account
+fee profile. It does not certify equivalent exceptional settlement.
+
+`live` evaluates pairs as they arrive, then rereads metadata, fee schedules and
+both books before yielding an opportunity to persistence/delivery. A healthy
+pair can deactivate its disappeared signal without clearing other games' state
+on stale evidence. Notification expiry is checked again before POST. Quotes can
+change during delivery or manual order entry; there is no execution reservation.
+See [live tracking](live-tracking.md) for the gates and evidence limits.
+
 ## Execution development
 
 Future order states should distinguish prepared, submitted, acknowledged,

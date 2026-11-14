@@ -260,3 +260,14 @@ NBA pregame polling. See [live tracking](docs/live-tracking.md) for matching,
 fee estimates, 63-test/wheel/native restart evidence, and the explicit blockers
 that still prevent these live price comparisons from becoming pure-arbitrage
 alerts. The user has no API keys; no secrets or trading authorization were added.
+
+
+The v0.2.1 continuation adds opt-in **conditional** opportunity alerts. The user
+explicitly accepted normal-settlement/fill assumptions and confirmed the official
+Kalshi and Polymarket US apps with standard direct fees. The local runtime may
+therefore use `alert_policy="conditional"` and `fee_profile="standard_direct"`.
+The repository example stays strict/unknown. Conservative fees, exact reviewed
+rule templates, HTTP cache-age evidence and a second metadata/book check gate
+these alerts; strict pure arbitrage is still blocked by exceptional settlement.
+See [live tracking](docs/live-tracking.md) for implementation and current evidence.
+No API keys, order-preview validation or real order submission were added.

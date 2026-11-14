@@ -1,12 +1,12 @@
 """Continuous public NBA REST tracking. No credentials or order-write APIs.
 
 Catalog matches describe the same game, not equivalent settlement contracts.
-Returned Books retain the capture adapter's closed eligibility gates. Research
-comparisons are never passed off as eligible scanner candidates.
+Returned Books retain the capture adapter's closed pure-arbitrage gates.
+Explicitly opted-in conditional opportunities use separate qualification.
 """
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -15,9 +15,12 @@ import time
 from urllib.parse import urlencode
 import urllib.error
 
-from .discovery import match_nba, rule_blockers
+from .discovery import match_nba
 from .fees import estimated_fees, kalshi_coefficient, polymarket_coefficient
+from .freshness import assess
 from .marketdata import BASES, Response, get_public, normalize
+from .opportunities import opportunity_key, size
+from .rules import review
 from .runtime import write_status
 
 PM_EVENTS = 'https://gateway.polymarket.us/v2/leagues/nba/events'
@@ -29,6 +32,9 @@ class LiveSettings:
     discovery_seconds: float = 60
     horizon_hours: float = 48
     max_games: int = 20
+    alert_policy: str = 'strict'
+    fee_profile: str = 'unknown'
+    min_seconds_to_start: float = 60
 
 
 class PublicClient:
@@ -113,6 +119,10 @@ class LiveTracker:
         self.series, self.fee_changes = None, None
         self.fee_error = None
         self.report = {}
+        self.proposals = []
+        self.confirmations = []
+        self.invalidated_keys = set()
+        self._previous_exchange_times = {}
 
     def discover(self):
         now = self.clock()
@@ -141,6 +151,9 @@ class LiveTracker:
             polymarket.extend(markets)
         self.matches, stats = match_nba(kalshi, polymarket, self.clock(),
                                        self.settings.horizon_hours, self.settings.max_games)
+        current_ids = {m.polymarket['slug'] for m in self.matches}
+        self._previous_exchange_times = {key: value for key, value in self._previous_exchange_times.items()
+                                         if key in current_ids}
         self.discovery_at = self.clock()
         self.catalog_status = {'kalshi_markets': len(kalshi), 'polymarket_events': len(events), **stats}
         try:
@@ -162,6 +175,8 @@ class LiveTracker:
 
     def poll(self):
         start = self.clock()
+        self.proposals, self.confirmations = [], []
+        self.invalidated_keys = set()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         error = None
         if self.discovery_at is not None and start < self.discovery_at:
@@ -180,7 +195,8 @@ class LiveTracker:
 
         # A game ages out at tipoff even between catalog refreshes.
         selected = [m for m in self.matches if m.start_at > self.clock()]
-        results, raw, feed_errors = {}, {}, {}
+        results, raw, feed_errors, games_by_key = {}, {}, {}, {}
+        matches_by_key = {m.key: m for m in selected}
         with ThreadPoolExecutor(max_workers=4) as pool:
             pending = {}
             for match in selected:
@@ -188,13 +204,23 @@ class LiveTracker:
                     market = match.kalshi if venue == 'kalshi' else match.polymarket
                     if not self.stop.is_set():
                         pending[(match.key, venue)] = pool.submit(self.read_market, venue, market)
-            for key, future in pending.items():
+            by_future = {future: key for key, future in pending.items()}
+            for future in as_completed(by_future):
+                key = by_future[future]
                 try:
                     books, response = future.result()
                     results[key] = books, response
                     raw['|'.join(key)] = asdict(response)
                 except ERRORS as exc:
                     feed_errors['|'.join(key)] = type(exc).__name__
+                game_key, _ = key
+                if all((game_key, v) in results for v in BASES):
+                    # Evaluate each pair immediately, not after the slowest
+                    # unrelated market completes the entire scan.
+                    legs = {v: results[(game_key, v)] for v in BASES}
+                    game, proposals = self.evaluate(matches_by_key[game_key], legs, self.clock())
+                    games_by_key[game_key] = game
+                    self.proposals.extend(proposals)
         now = self.clock()
         books, games = [], []
         for match in selected:
@@ -203,7 +229,10 @@ class LiveTracker:
             for leg in legs.values():
                 if leg:
                     books.extend(leg[0])
-            games.append(self.describe_game(match, legs, now))
+            if match.key in games_by_key:
+                games.append(games_by_key[match.key])
+            else:
+                games.append(self.evaluate(match, legs, now)[0])
         blockers = Counter(b for g in games for b in g['alert_blockers'])
         state = 'degraded' if feed_errors else ('ok' if selected else 'idle')
         self.report = {
@@ -212,6 +241,8 @@ class LiveTracker:
             'feed_errors': feed_errors, 'alert_blockers': dict(blockers),
             'cycle_seconds': round(now - start, 3),
             'last_successful_poll_at': now if results else None,
+            'eligible_games_at_evaluation': sum(g['alert_eligible'] for g in games),
+            'preliminary_opportunities': len(self.proposals),
         }
         write_status(self.data_dir / 'live.json', self.report)
         # Bounded latest raw snapshot, including provenance and reviewed fields;
@@ -232,65 +263,173 @@ class LiveTracker:
             'catalog': self.catalog_status, 'matched_games': 0, 'markets_received': 0,
             'games': [], 'alert_blockers': {blocker: 1} if blocker else {},
             'arbitrage_alerts_eligible': False, 'live_execution': False,
+            'alert_policy': self.settings.alert_policy, 'fee_profile': self.settings.fee_profile,
+            'conditional_alerts_enabled': (self.settings.alert_policy == 'conditional'
+                                          and self.settings.fee_profile == 'standard_direct'),
+            'eligible_games_at_evaluation': 0, 'preliminary_opportunities': 0,
         }
 
-    def describe_game(self, match, legs, now):
-        blockers = rule_blockers(match.kalshi, match.polymarket)
-        blockers += ['kalshi_source_timestamp_unavailable', 'account_fees_unverified']
-        if now >= match.start_at:
-            blockers.append('game_started')
-        quotes = {}
+    def evaluate(self, match, legs, now, fee_inputs=None):
+        blockers = review(match, self.settings.alert_policy)
+        if self.settings.fee_profile != 'standard_direct':
+            blockers.append('account_fee_profile_unconfirmed')
+        if now + self.settings.min_seconds_to_start >= match.start_at:
+            blockers.append('game_start_too_close')
+        if self.discovery_at is None or not 0 <= now - self.discovery_at <= self.settings.discovery_seconds * 2:
+            blockers.append('catalog_stale')
+        quotes, evidence = {}, {}
         for venue, leg in legs.items():
             if not leg:
                 blockers.append(venue + '_feed_unavailable')
                 continue
             books, response = leg
-            if not 0 <= now - response.requested_at <= self.limits.max_age_seconds:
-                blockers.append(venue + '_poll_stale')
+            source_at = books[0].observed_at if venue == 'polymarket_us' else None
+            proof = assess(response, now, self.limits.max_age_seconds, source_at=source_at)
+            evidence[venue] = proof
+            blockers.extend(venue + '_' + b for b in proof.blockers)
+            if source_at is not None and 'exchange_timestamp_in_future' not in proof.blockers:
+                previous = self._previous_exchange_times.get(books[0].market_id)
+                if previous is not None and source_at < previous:
+                    blockers.append('polymarket_us_exchange_timestamp_regressed')
+                else:
+                    self._previous_exchange_times[books[0].market_id] = source_at
             if not all(b.tradable for b in books):
                 blockers.append(venue + '_not_tradable')
-            if not all(b.levels for b in books):
+            if not any(b.levels for b in books):
                 blockers.append(venue + '_empty_depth')
-            if venue == 'polymarket_us' and not all(
-                    b.healthy and 0 <= now - b.observed_at <= self.limits.max_age_seconds for b in books):
-                blockers.append('polymarket_us_exchange_timestamp_stale_or_future')
             quotes[venue] = {
                 'market_id': books[0].market_id, 'requested_at': response.requested_at,
                 'received_at': response.received_at,
                 'exchange_observed_at': books[0].observed_at if venue == 'polymarket_us' else None,
-                'timestamp_basis': 'exchange_transactTime' if venue == 'polymarket_us' else 'request_start_only',
+                'timestamp_basis': 'http_snapshot_age', 'freshness': asdict(proof),
                 'asks': {b.outcome: {'price': str(b.levels[0].price) if b.levels else None,
                                     'quantity': b.levels[0].quantity if b.levels else 0,
                                     'url': b.market_url} for b in books},
             }
         coefficients = {}
         try:
-            if self.series is None or self.fee_changes is None:
+            series, changes = fee_inputs if fee_inputs is not None else (self.series, self.fee_changes)
+            if series is None or changes is None:
                 raise ValueError('Fee metadata unavailable')
             coefficients['kalshi'] = kalshi_coefficient(
-                self.series, self.fee_changes, match.kalshi['event_ticker'], now)
+                series, changes, match.kalshi['event_ticker'], now)
             coefficients['polymarket_us'] = polymarket_coefficient(match.polymarket)
         except ERRORS:
             blockers.append('fee_schedule_unknown')
             coefficients = {}
-        comparisons = []
+        comparisons, opportunities = [], []
         if all(legs.values()):
             k, kr = legs['kalshi']
             p, pr = legs['polymarket_us']
-            if abs(kr.requested_at - pr.requested_at) > self.limits.max_skew_seconds:
-                blockers.append('poll_time_skew')
+            if all(e.snapshot_at is not None for e in evidence.values()) and abs(
+                    evidence['kalshi'].snapshot_at - evidence['polymarket_us'].snapshot_at) > self.limits.max_skew_seconds:
+                blockers.append('snapshot_time_skew')
             for yes, no in ((k[0], p[1]), (p[0], k[1])):
                 comparison = self.compare(yes, no, coefficients)
                 if comparison:
                     comparisons.append(comparison)
-        return {
+                if not blockers:
+                    try:
+                        opportunity = size(match, yes, no, coefficients, evidence, self.limits)
+                        if opportunity is not None:
+                            opportunities.append(opportunity)
+                    except ERRORS:
+                        blockers.append('fee_ceiling_or_price_grid_unverified')
+        if blockers:
+            opportunities = []
+        else:
+            # A healthy pair can prove its own opportunity disappeared even
+            # when unrelated games are stale. Stale evidence never clears it.
+            possible = {opportunity_key(match, k[0], p[1]), opportunity_key(match, p[0], k[1])}
+            self.invalidated_keys.update(possible - {o.key for o in opportunities})
+        game = {
             'key': match.key, 'title': match.title, 'start_at': match.start_at,
+            'evaluated_at': now,
             'yes_team': match.long_team, 'no_team': match.short_team,
             'rules_fingerprint': match.rules_fingerprint, 'match_version': 'nba_identity_v1',
             'quotes': quotes, 'fee_coefficients': {v: str(c) for v, c in coefficients.items()},
             'comparisons': comparisons, 'alert_blockers': sorted(set(blockers)),
-            'alert_eligible': False,
+            'alert_eligible': not blockers, 'preliminary_opportunities': len(opportunities),
+            'conditional_opportunities': [o.payload() for o in opportunities],
+            'settlement_warning': 'Profit depends on normal game settlement; cancellation prices can differ',
         }
+        return game, opportunities
+
+    def confirmed_candidates(self):
+        """Re-read metadata, fees and both books before yielding each alert.
+
+        The caller records/delivers each result immediately; other market reads
+        cannot consume the successful candidate's remaining freshness window.
+        """
+        seen = set()
+        for proposal in sorted(self.proposals, key=lambda c: c.profit, reverse=True):
+            if proposal.match.key in seen or len(seen) >= 5 or self.stop.is_set():
+                continue
+            seen.add(proposal.match.key)
+            match = proposal.match
+            record = {'game': match.key, 'checked_at': self.clock(), 'result': 'rejected'}
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    kf = pool.submit(self.fetch, BASES['kalshi'] + '/markets/' + match.kalshi['ticker'])
+                    pf = pool.submit(self.fetch, BASES['polymarket_us'] + '/market/slug/' + match.polymarket['slug'])
+                    km, pm = kf.result(), pf.result()
+                for response in (km, pm):
+                    if not assess(response, self.clock(), 60).usable:
+                        raise ValueError('Metadata freshness unavailable')
+                matches, _ = match_nba([km.json()['market']], [pm.json()['market']], self.clock(),
+                                       self.settings.horizon_hours, 1)
+                if (len(matches) != 1 or matches[0].key != match.key
+                        or matches[0].long_team != match.long_team
+                        or matches[0].rules_fingerprint != match.rules_fingerprint):
+                    raise ValueError('Market identity or rules changed')
+                current = matches[0]
+                series_response = self.fetch(BASES['kalshi'] + '/series/KXNBAGAME')
+                if not assess(series_response, self.clock(), 60).usable:
+                    raise ValueError('Fee schedule freshness unavailable')
+                # Event-specific current overrides, including pending changes.
+                def fresh_fee_page(url):
+                    response = self.fetch(url)
+                    if not assess(response, self.clock(), 60).usable:
+                        raise ValueError('Fee override freshness unavailable')
+                    return response
+                changes = pages(fresh_fee_page, BASES['kalshi'] + '/events/fee_changes?' +
+                                urlencode({'event_ticker': current.kalshi['event_ticker']}),
+                                'event_fee_changes', cursor=True, size=1000)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    kf = pool.submit(self.read_market, 'kalshi', current.kalshi)
+                    pf = pool.submit(self.read_market, 'polymarket_us', current.polymarket)
+                    legs = {'kalshi': kf.result(), 'polymarket_us': pf.result()}
+                checked = self.clock()
+                game, candidates = self.evaluate(current, legs, checked,
+                    (series_response.json()['series'], changes))
+                record.update(checked_at=checked, blockers=game['alert_blockers'],
+                              fresh_opportunities=len(candidates))
+                # Only directions observed as profitable in the first pass.
+                proposed_directions = {(p.yes.venue, p.no.venue) for p in self.proposals if p.match.key == match.key}
+                candidates = [c for c in candidates if (c.yes.venue, c.no.venue) in proposed_directions]
+                record['result'] = 'confirmed' if candidates else 'faded_or_blocked'
+                record['fresh_opportunities'] = len(candidates)
+                write_status(self.data_dir / 'live-confirmation.json', {
+                    **record, 'responses': {v: asdict(leg[1]) for v, leg in legs.items()},
+                    'game': game, 'metadata': {'kalshi': asdict(km), 'polymarket_us': asdict(pm)},
+                    'fee_series': asdict(series_response), 'fee_changes': changes,
+                })
+                yielded = 0
+                for candidate in candidates:
+                    if self.clock() <= candidate.expires_at:
+                        yielded += 1
+                        yield replace(candidate, rechecked_at=checked)
+                record['fresh_opportunities'] = yielded
+                if candidates and not yielded:
+                    record['result'] = 'expired'
+                self.confirmations.append(record)
+            except ERRORS as exc:
+                record['error'] = type(exc).__name__
+                self.confirmations.append(record)
+        self.report['confirmations'] = self.confirmations
+        self.report['confirmed_opportunities'] = sum(r.get('fresh_opportunities', 0)
+                                                    for r in self.confirmations if r['result'] == 'confirmed')
+        write_status(self.data_dir / 'live.json', self.report)
 
     def compare(self, yes, no, coefficients):
         yc, nc = yes.costs(self.limits.max_contracts), no.costs(self.limits.max_contracts)

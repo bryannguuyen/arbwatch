@@ -116,7 +116,7 @@ class LiveTests(unittest.TestCase):
         self.now += 10
         books2 = t.poll()
         self.assertEqual(next(b.observed_at for b in books2 if b.venue == 'polymarket_us'), observed)
-        self.assertIn('polymarket_us_exchange_timestamp_stale_or_future', t.report['games'][0]['alert_blockers'])
+        self.assertIn('polymarket_us_http_freshness_unknown', t.report['games'][0]['alert_blockers'])
         self.assertIn(original, (self.path / 'live-raw.json').read_text())
 
     def test_outage_clears_failed_books_and_recovers_without_old_merge(self):
@@ -140,7 +140,7 @@ class LiveTests(unittest.TestCase):
         t = self.tracker(); books = t.poll()
         blockers = t.report['games'][0]['alert_blockers']
         self.assertIn('polymarket_us_not_tradable', blockers)
-        self.assertIn('polymarket_us_empty_depth', blockers)
+        self.assertEqual(t.report['games'][0]['quotes']['polymarket_us']['asks']['yes']['quantity'], 0)
         self.assertEqual(scan(books, Limits(), self.now), [])
 
     def test_discovery_failure_invalidates_previous_matches(self):

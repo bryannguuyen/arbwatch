@@ -2,6 +2,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from .links import market_url
@@ -32,6 +33,25 @@ def link_headers(payload: dict) -> tuple[dict, list[str]]:
 
 def message(payload: dict) -> tuple[str, dict]:
     headers, links = link_headers(payload)
+    if payload.get('kind') == 'CONDITIONAL_OPPORTUNITY':
+        if payload.get('rechecked_at') is None:
+            raise ValueError('A live opportunity must be rechecked before delivery')
+        checked = datetime.fromtimestamp(payload['rechecked_at'], timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+        expires = datetime.fromtimestamp(payload['expires_at'], timezone.utc).strftime('%H:%M:%S UTC')
+        body = (
+            f"CONDITIONAL OPPORTUNITY | {payload['title']}\n"
+            f"YES {payload['yes_team']}: {payload['quantity']} on {payload['yes_venue']} "
+            f"at or below ${money(payload['yes_limit_price']):.4f}\n"
+            f"NO {payload['yes_team']} ({payload['no_team']} wins): {payload['quantity']} on {payload['no_venue']} "
+            f"at or below ${money(payload['no_limit_price']):.4f}\n"
+            f"Max cost including fee allowance: ${money(payload['total_cost']):.2f}\n"
+            f"Profit if BOTH legs fill within limits and game settles normally: ${money(payload['conditional_profit']):.2f}\n"
+            "One order per leg; standard direct-account fees assumed. Cancellation/postponement can settle differently.\n"
+            f"Rechecked {checked}; quote window ends {expires}. Recheck in both apps. No orders submitted."
+        )
+        body += '\n' + '\n'.join(links)
+        headers.update({'Title': 'Arbwatch CONDITIONAL opportunity', 'Priority': 'high'})
+        return body, headers
     body = (
         f"SIMULATION ONLY | {payload['settlement_group']}\n"
         f"YES: {payload['quantity']} on {payload['yes_venue']} ({payload['yes_market']})\n"

@@ -18,7 +18,10 @@
 - [x] Depth-sensitive public fee estimates; these are not verified account fees.
 
 - [ ] Read-only Kalshi and Polymarket US streaming adapters.
-- [ ] Versioned, reviewed NBA pregame winner-contract mappings.
+- [x] Versioned NBA normal-settlement templates; unknown/changed clauses block conditional alerts.
+- [x] Opt-in conditional notifications, conservative standard direct-account fee bounds,
+      CDN age checks, per-pair rechecks and expiring opportunities with pick links.
+- [ ] Settlement mappings compatible in cancellation/exception scenarios.
 - [ ] Exact fee engines validated against order previews.
 - [ ] Secret storage using macOS Keychain / Windows Credential Manager.
 - [ ] Capture/replay stream and opportunity-survival measurements.

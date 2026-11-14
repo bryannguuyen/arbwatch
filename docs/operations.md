@@ -16,7 +16,7 @@ checkout. From the checkout, with a supported Python 3.11+:
 .venv/bin/python -m pip wheel --no-deps . --wheel-dir dist
 ARBWATCH_RUNTIME="$HOME/Library/Application Support/Arbwatch"
 .venv/bin/python -m venv "$ARBWATCH_RUNTIME/venv"
-"$ARBWATCH_RUNTIME/venv/bin/python" -m pip install --no-deps dist/arbwatch-0.1.0-py3-none-any.whl
+"$ARBWATCH_RUNTIME/venv/bin/python" -m pip install --no-deps dist/arbwatch-0.2.1-py3-none-any.whl
 # Copy only on first install; preserve an existing runtime config.
 test -f "$ARBWATCH_RUNTIME/config.toml" || cp config.example.toml "$ARBWATCH_RUNTIME/config.toml"
 .venv/bin/python scripts/service.py --install \
@@ -102,7 +102,7 @@ remain. The status command detects a dead process via heartbeat age. No separate
 external watchdog exists yet; a dead daemon cannot send its own outage alert.
 
 Stop the service before upgrading. Rebuild the wheel and install it into the
-runtime venv with `pip install --force-reinstall --no-deps dist/arbwatch-0.1.0-py3-none-any.whl`,
+runtime venv with `pip install --force-reinstall --no-deps dist/arbwatch-0.2.1-py3-none-any.whl`,
 then rerun the installation command above and inspect health. Do not run a foreground instance against the same
 data directory while the service owns it. Moving the repo/venv requires service
 reinstallation. Back up configuration separately; database files are local and

@@ -60,6 +60,23 @@ def run(cfg, once=False):
         if cfg.source == 'live':
             from .live import LiveTracker
             live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
+
+        def deliver(emitted):
+            for row_id, payload in emitted:
+                logger.info('%s %s', payload['kind'], json.dumps(payload))
+                if cfg.role == 'primary' and cfg.ntfy_url:
+                    delivery_at = time.time()
+                    if (not all(0 <= delivery_at - payload[key] <= cfg.limits.max_age_seconds
+                                for key in ('yes_observed_at', 'no_observed_at'))
+                            or delivery_at > payload.get('expires_at', float('inf'))):
+                        store.delivery(row_id, 'expired')
+                        continue
+                    try:
+                        send(cfg.ntfy_url, cfg.ntfy_token_env, payload, auth_mode=cfg.ntfy_auth_mode)
+                        store.delivery(row_id, 'sent')
+                    except Exception as exc:
+                        store.delivery(row_id, 'failed_or_unknown')
+                        logger.warning('Notification failed (%s)', type(exc).__name__)
         try:
             while not stop.is_set():
                 now = time.time()
@@ -69,27 +86,31 @@ def run(cfg, once=False):
                     else:
                         books = sources.demo(now) if cfg.source == "demo" else sources.snapshot(cfg.snapshot_path)
                     now = time.time()
-                    candidates = scan(books, cfg.limits, now)
-                    emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
+                    if live:
+                        candidates = []
+                        for candidate in live.confirmed_candidates():
+                            candidates.append(candidate)
+                            # Deliver immediately after this pair's recheck. Do
+                            # not wait for unrelated opportunities to be read.
+                            emitted = store.record([candidate], time.time(), cfg.cooldown_seconds,
+                                                   cfg.improvement, deactivate_missing=False)
+                            deliver(emitted)
+                        store.deactivate_keys(live.invalidated_keys - {c.key for c in candidates})
+                        # Keep dedup state through missing/stale feed evidence.
+                        # A known disappearance at tipoff is safe to deactivate.
+                        tracked_keys = {p.key for p in live.proposals} | {c.key for c in candidates}
+                        if live.report['state'] == 'idle':
+                            store.deactivate_missing(set())
+                        elif live.report['state'] == 'ok' and not live.report['alert_blockers']:
+                            store.deactivate_missing(tracked_keys)
+                    else:
+                        candidates = scan(books, cfg.limits, now)
+                        emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
+                        deliver(emitted)
+                    now = time.time()
                     failures = failures + 1 if live and live.report['state'] == 'degraded' else 0
                     if not live or live.report['markets_received']:
                         last_ok = now
-                    for row_id, payload in emitted:
-                        logger.info("PAPER %s", json.dumps(payload))
-                        if cfg.role == "primary" and cfg.ntfy_url:
-                            delivery_at = time.time()
-                            if not all(0 <= delivery_at - payload[key] <= cfg.limits.max_age_seconds
-                                       for key in ("yes_observed_at", "no_observed_at")):
-                                store.delivery(row_id, "expired")
-                                continue
-                            try:
-                                send(cfg.ntfy_url, cfg.ntfy_token_env, payload, auth_mode=cfg.ntfy_auth_mode)
-                                store.delivery(row_id, "sent")
-                            except Exception as exc:
-                                # Never log URL/token-bearing exception text. Do not
-                                # retry a potentially stale opportunity notification.
-                                store.delivery(row_id, "failed_or_unknown")
-                                logger.warning("Notification failed (%s)", type(exc).__name__)
                     usable = sum(usable_book(b, cfg.limits, now) for b in books)
                     state = "ok" if usable >= 2 else "degraded"
                     status = {"state": state, "role": cfg.role, "mode": "paper",
@@ -106,6 +127,12 @@ def run(cfg, once=False):
                             'discovery_at': live.report['discovery_at'],
                             'alert_blockers': live.report['alert_blockers'],
                             'arbitrage_alerts_eligible': False,
+                            'conditional_alerts_enabled': live.report['conditional_alerts_enabled'],
+                            'alert_policy': cfg.live.alert_policy,
+                            'fee_profile': cfg.live.fee_profile,
+                            'eligible_games_at_evaluation': live.report['eligible_games_at_evaluation'],
+                            'preliminary_opportunities': live.report['preliminary_opportunities'],
+                            'confirmed_opportunities': len(candidates),
                             'cycle_seconds': live.report.get('cycle_seconds'),
                             'poll_delay_seconds': cfg.poll_seconds,
                             'consecutive_failures': failures,
