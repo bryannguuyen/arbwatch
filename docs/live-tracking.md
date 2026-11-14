@@ -157,8 +157,27 @@ A live trial received 28 books across 14 pregame games. Its last cycle accepted
 two pairs through the freshness/rule/fee gates; the others failed cache-age/skew
 checks. Zero opportunities met the profit thresholds. Actual metadata and fee
 recheck endpoints passed their freshness checks. Counts vary with each cycle.
-Installed-wheel, native deployment and CI evidence will be recorded here after
-verification. No account preview, stream, order submission or reboot was tested.
+The same 84 tests passed against the installed wheel in an isolated environment
+without the source package. Built `arbwatch-0.2.1-py3-none-any.whl`, SHA-256
+`8d8ba717be1b3b0a30faf26d4bb3ccce70a9c35403be86c022f00373707508b5`.
+
+Installed that wheel in Application Support, preserving notification settings
+and backing up the local config before enabling conditional/standard-direct
+policy. The native daemon reported both notifications and conditional alerts
+enabled. Killing process 5417 caused launchd to start replacement 5517; four
+subsequent healthy scans received all 28 books across 14 games. Zero to three
+pairs per cycle passed freshness/rule/fee gates; none met profit thresholds.
+Evidence is stored locally in ignored `data/conditional-verification.json`.
+The machine's current AC-power sleep setting is zero; login and connectivity
+remain necessary. No OS power settings were changed.
+
+All 12 macOS/Windows/Linux × Python 3.11–3.14 CI jobs passed tests, package
+installation, config checks and wheel builds for implementation commit
+`48c904e410622ffc143d0cf13e9f7687c8c46507`:
+[GitHub Actions run](https://github.com/iambadathis200/arbwatch/actions/runs/43571692184).
+
+No qualifying real pick was observed or sent during verification. No account
+preview, authenticated stream, order submission or reboot was tested.
 
 ## Historical v0.2 verification
 
