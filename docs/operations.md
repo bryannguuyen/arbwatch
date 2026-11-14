@@ -16,7 +16,7 @@ checkout. From the checkout, with a supported Python 3.11+:
 .venv/bin/python -m pip wheel --no-deps . --wheel-dir dist
 ARBWATCH_RUNTIME="$HOME/Library/Application Support/Arbwatch"
 .venv/bin/python -m venv "$ARBWATCH_RUNTIME/venv"
-"$ARBWATCH_RUNTIME/venv/bin/python" -m pip install --no-deps dist/arbwatch-0.2.1-py3-none-any.whl
+"$ARBWATCH_RUNTIME/venv/bin/python" -m pip install --no-deps dist/arbwatch-0.2.2-py3-none-any.whl
 # Copy only on first install; preserve an existing runtime config.
 test -f "$ARBWATCH_RUNTIME/config.toml" || cp config.example.toml "$ARBWATCH_RUNTIME/config.toml"
 .venv/bin/python scripts/service.py --install \
@@ -102,7 +102,7 @@ remain. The status command detects a dead process via heartbeat age. No separate
 external watchdog exists yet; a dead daemon cannot send its own outage alert.
 
 Stop the service before upgrading. Rebuild the wheel and install it into the
-runtime venv with `pip install --force-reinstall --no-deps dist/arbwatch-0.2.1-py3-none-any.whl`,
+runtime venv with `pip install --force-reinstall --no-deps dist/arbwatch-0.2.2-py3-none-any.whl`,
 then rerun the installation command above and inspect health. Do not run a foreground instance against the same
 data directory while the service owns it. Moving the repo/venv requires service
 reinstallation. Back up configuration separately; database files are local and
@@ -115,3 +115,23 @@ alone is insufficient: network partitions can make two machines both believe
 they are primary. Use one authoritative execution service, or a strongly
 consistent lease with fencing enforced at the execution boundary. Never rely on
 two local SQLite files to prevent duplicate exchange orders.
+
+
+## Dashboard service
+
+The dashboard has an independent per-user service. From the checkout, install
+it against the same Application Support runtime:
+
+```bash
+.venv/bin/python scripts/service.py --component dashboard --install \
+  --python "$ARBWATCH_RUNTIME/venv/bin/python" \
+  --working-directory "$ARBWATCH_RUNTIME" \
+  --config "$ARBWATCH_RUNTIME/config.toml"
+```
+
+On macOS this installs `com.arbwatch.dashboard`; on Windows it installs
+`ArbwatchDashboard`. Readiness checks the local HTTP health response rather than
+the scanner heartbeat. The default scanner component remains unchanged.
+`--component dashboard --uninstall` removes only the dashboard service.
+Stop both services before upgrading their shared runtime, then reinstall both.
+See [dashboard details](dashboard.md) for access and data behavior.

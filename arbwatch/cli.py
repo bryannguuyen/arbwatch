@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
 import signal
+import sqlite3
 import threading
 import time
 
@@ -52,7 +53,10 @@ def daemon_context(cfg):
 def run(cfg, once=False):
     with daemon_context(cfg) as (stop, logger):
         store = Store(cfg.data_dir / "arbwatch.db")
+        from .history import History
+        history = History(store.db)
         failures = 0
+        history_healthy = True
         last_ok = None
         status = {}
         logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
@@ -108,6 +112,13 @@ def run(cfg, once=False):
                         emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
                         deliver(emitted)
                     now = time.time()
+                    if live:
+                        try:
+                            history.record(live, books, cfg.limits, now)
+                            history_healthy = True
+                        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
+                            history_healthy = False
+                            logger.warning('History unavailable (%s)', type(exc).__name__)
                     failures = failures + 1 if live and live.report['state'] == 'degraded' else 0
                     if not live or live.report['markets_received']:
                         last_ok = now
@@ -117,6 +128,7 @@ def run(cfg, once=False):
                               "source": cfg.source, "heartbeat_at": now,
                               "last_read_at": last_ok, "books": len(books),
                               "usable_books": usable, "candidates": len(candidates),
+                              "history_recording": bool(live and history_healthy),
                               "live_execution": False}
                     if live:
                         status.update({
@@ -160,9 +172,10 @@ def run(cfg, once=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
     parser.add_argument("--venue", choices=["kalshi", "polymarket_us"])
     parser.add_argument("--market", help="Exact public market ticker or slug; never an account ID")
     parser.add_argument("--output", default="data/capture.json")
@@ -183,6 +196,9 @@ def main(argv=None):
             print(headers['Title'] + '\n' + body)
             return 0
         cfg = load(args.config)
+        if args.command == "dashboard":
+            from .dashboard import serve
+            return serve(cfg, args.port)
         if args.command == "notify-test":
             if cfg.role != "primary" or not cfg.ntfy_url:
                 raise ValueError("Notification test requires a primary and configured ntfy_url")

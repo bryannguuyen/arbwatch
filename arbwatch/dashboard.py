@@ -1,0 +1,312 @@
+"""Local-only dashboard. No exchange writes or scanner control endpoints."""
+from collections import Counter
+from contextlib import closing
+from dataclasses import asdict
+from decimal import Decimal
+import csv
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from io import StringIO
+import json
+from pathlib import Path
+import secrets
+import signal
+import sqlite3
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+
+from . import __version__
+from .history import initialize, unpack
+from .journal import metrics, validate
+from .models import money
+from .store import Store
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+class Application:
+    def __init__(self, config):
+        self.cfg = config
+        self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        store = Store(self.cfg.data_dir / 'arbwatch.db')
+        try:
+            initialize(store.db)
+        finally:
+            store.close()
+        self.started_at = time.time()
+        self.csrf = secrets.token_urlsafe(32)
+        self.path = self.cfg.data_dir / 'arbwatch.db'
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=3)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def overview(self):
+        now = time.time()
+        status = read_json(self.cfg.data_dir / 'status.json')
+        report = read_json(self.cfg.data_dir / 'live.json') if self.cfg.source == 'live' else {}
+        age = now - status.get('heartbeat_at', 0)
+        stale = (status.get('state') not in ('ok', 'idle', 'degraded')
+                 or not 0 <= age <= max(30, self.cfg.poll_seconds * 4 + (status.get('cycle_seconds') or 0)))
+        with closing(self.connect()) as db:
+            started = db.execute('SELECT MIN(at) FROM scan_cycles').fetchone()[0]
+            counts = db.execute("SELECT COUNT(*),SUM(delivery='sent') FROM observations WHERE json_extract(payload,'$.kind')='CONDITIONAL_OPPORTUNITY'").fetchone()
+            recent = [dict(id=r['id'], at=r['created_at'], delivery=r['delivery'], payload=json.loads(r['payload']))
+                      for r in db.execute("SELECT * FROM observations WHERE json_extract(payload,'$.kind')='CONDITIONAL_OPPORTUNITY' ORDER BY created_at DESC LIMIT 6")]
+            entries = [json.loads(r[0]) for r in db.execute('SELECT payload FROM journal WHERE archived=0')]
+        closed = [e for e in entries if e['kind'] == 'actual' and e['status'] == 'closed']
+        pnl = sum((money(metrics(e)['realized_pnl']) for e in closed), Decimal(0))
+        return {'now': now, 'version': __version__, 'status': status, 'stale': stale,
+                'heartbeat_age_seconds': age if status else None, 'report': report,
+                'history_started_at': started, 'recorded_opportunities': counts[0],
+                'delivered_alerts': counts[1] or 0, 'journal': {'closed_actual': len(closed),
+                'open_actual': sum(e['kind'] == 'actual' and e['status'] == 'open' for e in entries),
+                'realized_pnl': str(pnl) if closed else None}, 'recent_opportunities': recent,
+                'settings': {'source': self.cfg.source, 'role': self.cfg.role,
+                'poll_seconds': self.cfg.poll_seconds, 'limits': asdict(self.cfg.limits),
+                'live': asdict(self.cfg.live), 'notifications_configured': bool(self.cfg.ntfy_url),
+                'history_retention_days': 30, 'sample_retention_days': 7, 'sample_max_rows': 50000}}
+
+    def history(self, params, samples=False):
+        page = integer(params, 'page', 0, 0, 100000)
+        query = params.get('q', [''])[0][:120]
+        kind = params.get('kind', ['all'])[0]
+        with closing(self.connect()) as db:
+            if samples:
+                where, args = 'title LIKE ?', ['%' + query + '%']
+                count = db.execute('SELECT COUNT(*) FROM market_samples WHERE ' + where, args).fetchone()[0]
+                rows = db.execute('SELECT * FROM market_samples WHERE ' + where + ' ORDER BY at DESC,id DESC LIMIT 25 OFFSET ?', [*args, page * 25]).fetchall()
+                items = [dict(id=r['id'], at=r['at'], payload=unpack(r['payload'])) for r in rows]
+            else:
+                where = "(COALESCE(json_extract(payload,'$.title'),json_extract(payload,'$.settlement_group')) LIKE ?)"
+                args = ['%' + query + '%']
+                if kind in ('conditional', 'simulation'):
+                    where += " AND json_extract(payload,'$.kind') " + ("=" if kind == 'conditional' else "!=") + " 'CONDITIONAL_OPPORTUNITY'"
+                count = db.execute('SELECT COUNT(*) FROM observations WHERE ' + where, args).fetchone()[0]
+                rows = db.execute('SELECT * FROM observations WHERE ' + where + ' ORDER BY created_at DESC,id DESC LIMIT 25 OFFSET ?', [*args, page * 25]).fetchall()
+                items = [dict(id=r['id'], at=r['created_at'], delivery=r['delivery'], payload=json.loads(r['payload'])) for r in rows]
+        return {'items': items, 'page': page, 'pages': max(1, (count + 24) // 25), 'total': count}
+
+    def detail(self, oid, sample=False):
+        with closing(self.connect()) as db:
+            if sample:
+                row = db.execute('SELECT * FROM market_samples WHERE id=?', (oid,)).fetchone()
+                return {'id': oid, 'at': row['at'], 'payload': unpack(row['payload'])} if row else None
+            row = db.execute('SELECT * FROM observations WHERE id=?', (oid,)).fetchone()
+            if not row:
+                return None
+            checks = db.execute('SELECT * FROM followups WHERE observation_id=? ORDER BY target_seconds', (oid,)).fetchall()
+            return {'id': oid, 'at': row['created_at'], 'delivery': row['delivery'],
+                    'payload': json.loads(row['payload']), 'followups': [dict(target_seconds=r['target_seconds'],
+                    checked_at=r['checked_at'], result=r['result'], **json.loads(r['payload'])) for r in checks]}
+
+    def reports(self, days):
+        since = time.time() - days * 86400
+        with closing(self.connect()) as db:
+            daily = [dict(r) for r in db.execute('''SELECT strftime('%Y-%m-%d',at,'unixepoch') day,
+                COUNT(*) scans,SUM(games) evaluations,SUM(eligible) eligible,SUM(preliminary) preliminary,
+                SUM(confirmed) confirmed,AVG(duration) duration,SUM(state='degraded') degraded
+                FROM scan_cycles WHERE at>=? GROUP BY day ORDER BY day''', (since,))]
+            blockers = Counter()
+            for r in db.execute('SELECT blockers FROM scan_cycles WHERE at>=?', (since,)):
+                blockers.update(json.loads(r[0]))
+            alerts = [dict(r) for r in db.execute("""SELECT strftime('%Y-%m-%d',created_at,'unixepoch') day,
+                COUNT(*) recorded,SUM(delivery='sent') delivered FROM observations
+                WHERE created_at>=? AND json_extract(payload,'$.kind')='CONDITIONAL_OPPORTUNITY'
+                GROUP BY day ORDER BY day""", (since,))]
+            checks = [dict(r) for r in db.execute('''SELECT target_seconds,result,COUNT(*) count,
+                AVG(checked_at-o.created_at) delay FROM followups f JOIN observations o ON o.id=f.observation_id
+                WHERE o.created_at>=? GROUP BY target_seconds,result''', (since,))]
+            trend = [dict(r) for r in db.execute('''SELECT CAST(at/3600 AS INTEGER)*3600 at,AVG(games) games,
+                AVG(eligible) eligible,COUNT(*) scans FROM scan_cycles WHERE at>=? GROUP BY CAST(at/3600 AS INTEGER) ORDER BY at''', (since,))]
+        return {'days': days, 'daily': daily, 'alerts': alerts, 'blockers': dict(blockers.most_common()),
+                'followups': checks, 'trend': trend, 'timezone': 'UTC',
+                'sampling_note': 'Follow-ups use the next scan after 5/15/30 seconds; actual delays vary. Quotes do not prove fills.'}
+
+    def journal(self, archived=False):
+        with closing(self.connect()) as db:
+            rows = db.execute('SELECT * FROM journal WHERE archived=? ORDER BY id DESC', (int(archived),)).fetchall()
+        return {'items': [dict(id=r['id'], updated_at=r['updated_at'], payload=json.loads(r['payload']),
+                              **metrics(json.loads(r['payload']))) for r in rows]}
+
+    def save_journal(self, raw, oid=None):
+        entry = validate(raw)
+        now = time.time()
+        with closing(self.connect()) as db, db:
+            if oid is None:
+                oid = db.execute('INSERT INTO journal(created_at,updated_at,payload) VALUES (?,?,?)',
+                                 (now, now, json.dumps(entry))).lastrowid
+            else:
+                row = db.execute('SELECT payload FROM journal WHERE id=? AND archived=0', (oid,)).fetchone()
+                if row is None:
+                    raise ValueError('Journal entry not found')
+                db.execute('INSERT INTO journal_revisions(entry_id,at,payload) VALUES (?,?,?)', (oid, now, row['payload']))
+                db.execute('UPDATE journal SET updated_at=?,payload=? WHERE id=?', (now, json.dumps(entry), oid))
+        return {'id': oid, 'payload': entry, **metrics(entry)}
+
+    def archive(self, oid, archived):
+        if type(archived) is not bool:
+            raise ValueError('Invalid archive value')
+        with closing(self.connect()) as db, db:
+            row = db.execute('SELECT payload FROM journal WHERE id=?', (oid,)).fetchone()
+            if not row:
+                raise ValueError('Journal entry not found')
+            db.execute('INSERT INTO journal_revisions(entry_id,at,payload) VALUES (?,?,?)', (oid, time.time(), json.dumps({'archived': archived, 'entry': json.loads(row['payload'])})))
+            db.execute('UPDATE journal SET archived=?,updated_at=? WHERE id=?', (int(archived), time.time(), oid))
+        return {'ok': True}
+
+
+def integer(params, key, default, low, high):
+    try:
+        value = int(params.get(key, [default])[0])
+        if not low <= value <= high:
+            raise ValueError()
+        return value
+    except (ValueError, TypeError):
+        raise ValueError('Invalid ' + key) from None
+
+
+def make_server(cfg, port=8765):
+    if type(port) is not int or not 0 <= port <= 65535:
+        raise ValueError('Invalid dashboard port')
+    app = Application(cfg)
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'Arbwatch'
+        def log_message(self, *_):
+            pass
+
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(5)
+
+        def send_data(self, data, code=200, content_type='application/json; charset=utf-8', download=None):
+            if not isinstance(data, bytes):
+                data = json.dumps(data, default=str, allow_nan=False).encode()
+            self.send_response(code)
+            for key, value in {'Content-Type': content_type, 'Content-Length': str(len(data)),
+                               'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+                               'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+                               'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}.items():
+                self.send_header(key, value)
+            if download:
+                self.send_header('Content-Disposition', 'attachment; filename="' + download + '"')
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(data)
+
+        def permitted(self):
+            host = self.headers.get('Host', '')
+            allowed = {f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}'}
+            origin = self.headers.get('Origin')
+            foreign = origin is not None and origin != 'http://' + host
+            cross_api = self.path.startswith('/api/') and self.headers.get('Sec-Fetch-Site') == 'cross-site'
+            if host not in allowed or foreign or cross_api:
+                self.send_data({'error': 'Local same-origin access required'}, 403)
+                return False
+            return True
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            if not self.permitted():
+                return
+            path = urlsplit(self.path)
+            params = parse_qs(path.query)
+            try:
+                if path.path in ('/', '/app.js', '/style.css', '/icon.svg'):
+                    name = 'index.html' if path.path == '/' else path.path[1:]
+                    mime = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
+                            'style.css': 'text/css; charset=utf-8', 'icon.svg': 'image/svg+xml'}[name]
+                    return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
+                if path.path == '/api/health':
+                    result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
+                elif path.path == '/api/session':
+                    result = {'csrf': app.csrf}
+                elif path.path == '/api/overview':
+                    result = app.overview()
+                elif path.path in ('/api/history', '/api/samples'):
+                    result = app.history(params, path.path.endswith('samples'))
+                elif path.path == '/api/reports':
+                    result = app.reports(integer(params, 'days', 7, 1, 30))
+                elif path.path == '/api/journal':
+                    result = app.journal(bool(integer(params, 'archived', 0, 0, 1)))
+                elif path.path.startswith(('/api/opportunities/', '/api/samples/')):
+                    result = app.detail(int(path.path.rsplit('/', 1)[1]), path.path.startswith('/api/samples/'))
+                    if result is None:
+                        return self.send_data({'error': 'Record not found'}, 404)
+                elif path.path == '/api/export':
+                    data = app.reports(integer(params, 'days', 7, 1, 30))
+                    buffer = StringIO(newline=''); writer = csv.writer(buffer)
+                    writer.writerow(['day_utc','scans','game_evaluations','eligible_evaluations','preliminary_evaluations','confirmed_evaluations','recorded_opportunities','delivered_alerts','degraded_scans'])
+                    alerts = {r['day']: r for r in data['alerts']}
+                    for row in data['daily']:
+                        a = alerts.get(row['day'], {})
+                        writer.writerow([row['day'], row['scans'], row['evaluations'], row['eligible'], row['preliminary'], row['confirmed'], a.get('recorded', 0), a.get('delivered', 0), row['degraded']])
+                    return self.send_data(buffer.getvalue().encode(), content_type='text/csv; charset=utf-8', download='arbwatch-daily-report.csv')
+                else:
+                    return self.send_data({'error': 'Not found'}, 404)
+                self.send_data(result)
+            except (ValueError, TypeError):
+                self.send_data({'error': 'Invalid request'}, 400)
+            except (OSError, sqlite3.Error):
+                self.send_data({'error': 'Local data temporarily unavailable'}, 503)
+
+        def do_POST(self):
+            if not self.permitted():
+                return
+            if not secrets.compare_digest(self.headers.get('X-Arbwatch-CSRF', ''), app.csrf):
+                return self.send_data({'error': 'Refresh the dashboard before saving'}, 403)
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.headers.get('Content-Type') != 'application/json' or not 0 < length <= 12000:
+                    return self.send_data({'error': 'Expected bounded JSON request'}, 400)
+                raw = json.loads(self.rfile.read(length))
+                path = urlsplit(self.path).path
+                if path == '/api/journal':
+                    result = app.save_journal(raw)
+                elif path.startswith('/api/journal/'):
+                    parts = path.split('/')
+                    oid = int(parts[3])
+                    if len(parts) == 5 and parts[4] == 'archive':
+                        result = app.archive(oid, raw.get('archived'))
+                    elif len(parts) == 4:
+                        result = app.save_journal(raw, oid)
+                    else:
+                        return self.send_data({'error': 'Not found'}, 404)
+                else:
+                    return self.send_data({'error': 'Not found'}, 404)
+                self.send_data(result)
+            except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
+                self.send_data({'error': 'Invalid entry. Check dates, quantities, prices and closing proceeds.'}, 400)
+            except sqlite3.Error:
+                self.send_data({'error': 'Journal busy; please try again'}, 503)
+
+    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server.daemon_threads = True
+    return server
+
+
+def serve(cfg, port=8765):
+    server = make_server(cfg, port)
+    previous = {}
+    def stop(*_):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    try:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            previous[sig] = signal.signal(sig, stop)
+        print(f'Arbwatch dashboard: http://127.0.0.1:{server.server_port}', flush=True)
+        server.serve_forever(poll_interval=.25)
+    finally:
+        server.server_close()
+        for sig, original in previous.items():
+            signal.signal(sig, original)
+    return 0

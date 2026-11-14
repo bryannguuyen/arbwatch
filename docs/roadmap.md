@@ -25,7 +25,9 @@
 - [ ] Exact fee engines validated against order previews.
 - [ ] Secret storage using macOS Keychain / Windows Credential Manager.
 - [ ] Capture/replay stream and opportunity-survival measurements.
-- [ ] Local read-only opportunity UI with expiration/revalidation.
+- [x] Local opportunity/history/report dashboard with expiry labels and both venue links.
+- [x] Persistent scan metrics, bounded detailed samples and sampled 5/15/30-second follow-ups.
+- [x] Manual fill journal with separate simulations, Decimal P&L, revisions and archive/restore.
 - [ ] Outage watchdog independent from the scanner.
 - [ ] ProphetX and eligible Novig integrations.
 - [ ] Verify authorized FanDuel Predicts / DraftKings Predictions feeds.

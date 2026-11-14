@@ -96,6 +96,27 @@ The latest report is `data/live.json`; bounded latest raw responses and metadata
 are in `data/live-raw.json`. Neither file is committed. See
 [live tracking details](docs/live-tracking.md) for scope and verification.
 
+## Local dashboard
+
+Open **http://127.0.0.1:8765** on the Mac running Arbwatch. The dashboard provides
+an overview, both-venue market details, searchable opportunity/scan history,
+daily reports with CSV export, sampled follow-ups, and a manual trade journal.
+Quotes, simulations and manually entered trading results are labeled separately.
+No exchange orders can be placed from this interface.
+
+Start it independently of the scanner:
+
+```bash
+python -m arbwatch dashboard --config /path/to/runtime/config.toml
+```
+
+The scanner writes history even while the browser/dashboard is closed. The
+dashboard can remain open to inspect history when scanning is stopped. Install
+its separate login service with `scripts/service.py --component dashboard
+--install` using the same runtime/config arguments as the scanner. It binds only
+to `127.0.0.1:8765`; this address is not phone or remote access. See
+[dashboard usage and verification](docs/dashboard.md).
+
 ## Run on your Mac mini and PC
 
 Use the Mac mini as **primary** (`role = "primary"`) and the PC as **observer**

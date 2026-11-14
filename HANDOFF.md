@@ -271,3 +271,14 @@ rule templates, HTTP cache-age evidence and a second metadata/book check gate
 these alerts; strict pure arbitrage is still blocked by exceptional settlement.
 See [live tracking](docs/live-tracking.md) for implementation and current evidence.
 No API keys, order-preview validation or real order submission were added.
+
+
+The v0.2.2 continuation adds a local dashboard at `http://127.0.0.1:8765`, served
+by a separate `com.arbwatch.dashboard` login agent on macOS. The scanner keeps
+recording while the browser is closed. See [dashboard documentation](docs/dashboard.md)
+for history retention, sampled follow-up semantics, manual journal boundaries,
+local API protection and native service commands. The new `history.py`,
+`dashboard.py`, `journal.py` and packaged `web/` assets add no runtime dependencies.
+This does not add streaming, remote access or order submission.
+
+Installed v0.2.2 dashboard and scanner on 2026-11-14. Local URL: http://127.0.0.1:8765. Installed-wheel tests: 92 passing; dashboard kill/restart verified while scanner continued. Runtime config preserved; database backup and verification JSON are in private runtime data. See `docs/dashboard.md` for capabilities, retention, and validation.
