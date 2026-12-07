@@ -142,4 +142,11 @@ def fee_ceiling(venue: str, coefficient: Decimal, cap: Decimal, quantity: int,
         peak = min(cap, Decimal('.5'))
         return (coefficient * quantity * peak * (1 - peak)).quantize(
             Decimal('.01'), rounding=ROUND_HALF_EVEN)
+    if venue == 'novig':
+        # Taker fee c * P * (1 - P) per contract at the fill price P <= cap.
+        # Per-fill rounding is undocumented, so take the worst P and round UP.
+        if not 0 <= coefficient <= 1:
+            raise ValueError('Unsupported fee coefficient')
+        peak = min(cap, Decimal('.5'))
+        return ceil_grid(coefficient * quantity * peak * (1 - peak), Decimal('.01'))
     raise ValueError('Unsupported fee venue')

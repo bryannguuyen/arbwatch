@@ -198,9 +198,10 @@ is checked again before sending. ntfy click/actions behavior follows its
 
 Target venues: Kalshi, Polymarket US, ProphetX, Novig, FanDuel Predicts, and
 DraftKings Predictions. Kalshi and Polymarket US have public live polling and
-read-only REST capture adapters. Novig has an opt-in, watch-only price feed
-(`[live] novig = true`): its quotes and estimated comparisons appear in the
-report and dashboard but can never trigger alerts. The others remain planned. See
+read-only REST capture adapters. Novig has an opt-in public price feed
+(`[live] novig = true`) whose quotes and comparisons appear in the report and
+dashboard. With `novig_alerts = true` as well, Novig pairs can send the same
+CONDITIONAL alerts as Kalshi/Polymarket, behind the same checks plus Novig's own. The others remain planned. See
 [integration plan](docs/integrations.md), [architecture](docs/architecture.md),
 and [roadmap](docs/roadmap.md).
 

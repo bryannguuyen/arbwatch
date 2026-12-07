@@ -1,4 +1,4 @@
-"""Novig public NBA moneyline prices. WATCH-ONLY: no credentials, no orders.
+"""Novig public NBA moneyline prices. No credentials and no orders.
 
 Uses Novig's unauthenticated `/v3/public/...` catalog and book routes, which
 the official OpenAPI spec (docs.novig.com, checked 2026-12-07) describes as
@@ -14,11 +14,15 @@ Venue facts that this adapter normalizes explicitly:
 - NBA moneylines currently void at fair market value (`voids: FMV`), which can
   settle differently from Kalshi or Polymarket US.
 
-Novig books are never alert-eligible. They feed a separate research section.
+Novig books never reach the pure-arbitrage scanner. With `novig_alerts`, Novig
+pairs can produce CONDITIONAL opportunities that inherit every Kalshi/Polymarket
+game blocker and are re-read before delivery, like the existing pair.
 """
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_FLOOR
+import hashlib
+import json
 import re
 
 from .discovery import TEAMS
@@ -28,8 +32,9 @@ from .marketdata import NOVIG_BASE as BASE
 CODES = {code for code, _ in TEAMS.values()}
 UNITS_PER_CONTRACT = 100  # Novig contracts pay 1 cent; arbwatch units pay $1.
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
-WATCH_BLOCKERS = ('novig_watch_only', 'novig_settlement_rules_unreviewed',
-                  'novig_fee_rounding_unverified', 'novig_snapshot_time_unverified')
+# Void terms accepted under the conditional policy, which already assumes normal
+# game settlement. Any other value blocks alerts until reviewed.
+REVIEWED_VOIDS = ('FMV', 'PUSH')
 
 
 def eastern_dates(start: float) -> set[str]:
@@ -175,3 +180,10 @@ def catalog(fetch, path: str, max_pages: int = 10) -> list[dict]:
             raise ValueError('Bad Novig pagination cursor')
         seen.add(token)
     raise ValueError('Novig catalog pagination limit reached')
+
+
+def fingerprint(base: str, market: dict) -> str:
+    """Pair fingerprint: Kalshi/Polymarket rules plus Novig's settlement terms."""
+    values = [base, 'novig', market.get('marketId'), market.get('marketType'),
+              market.get('strike', '0'), market.get('voids')]
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()

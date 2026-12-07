@@ -10,7 +10,7 @@ implementation; API schemas and fees change.
 | Kalshi | [Order books](https://docs.kalshi.com/getting_started/orderbook_responses), [WebSocket](https://docs.kalshi.com/websockets/orderbook-updates), [API index](https://docs.kalshi.com/llms.txt) | Public NBA polling/capture implemented; streaming planned |
 | Polymarket US | [Documentation](https://docs.polymarket.us/), [Orders](https://docs.polymarket.us/api-reference/orders/create-order) | Public NBA polling/capture implemented; US product only |
 | ProphetX | [Integration guide](https://docs.prophetx.co/docs/integration), [API access](https://docs.prophetx.co/docs/getting-api-keys) | Planned |
-| Novig | [Developer docs](https://docs.novig.com/), [Fees](https://support.novig.com/en/articles/16195057-fees-on-novig) | Watch-only public NBA moneyline polling (opt-in); never alerts |
+| Novig | [Developer docs](https://docs.novig.com/), [Fees](https://support.novig.com/en/articles/16195057-fees-on-novig) | Public NBA moneyline polling (opt-in); conditional alerts with `novig_alerts` |
 | FanDuel Predicts | [Product](https://www.fanduel.com/predicts) | Authorized data/trading access unverified |
 | DraftKings Predictions | [Product](https://predictions.draftkings.com/en) | Authorized data/trading access unverified |
 
@@ -102,7 +102,7 @@ snapshot URLs are validated against the venue's HTTPS hostname but the producer
 still owns correct market/side mapping. Links do not mark rules or fees verified,
 do not prefill dollar amounts, and cannot execute trades.
 
-## Novig watch-only feed
+## Novig feed and alerts
 
 Checked December 7, 2026 against the official OpenAPI spec
 (`docs.novig.com/api-reference/spec-files/openapi-v3.json`). Enable with
@@ -125,5 +125,24 @@ Checked December 7, 2026 against the official OpenAPI spec
 - NBA moneylines currently report `voids: FMV` (fair-market-value settlement on
   a void), which differs from a refund. Settlement equivalence is unreviewed.
 - Novig books have `rules_verified=false`, `healthy=false` and no fee, so the
-  scanner rejects them. Comparisons go in each game's `novig` section with
-  `alert_eligible: false`. A Novig outage never changes the main tracker state.
+  pure-arbitrage scanner rejects them. Comparisons go in each game's `novig`
+  section. A Novig outage never changes the main tracker state.
+
+### Conditional Novig alerts (`novig_alerts = true`)
+
+Off by default and requires `novig = true`, `alert_policy = "conditional"` and
+`fee_profile = "standard_direct"`. A Novig pair (Novig vs Kalshi or Polymarket US,
+both directions) can alert only when:
+
+- the Kalshi/Polymarket game has no blockers at all (reviewed rules, fresh
+  feeds, known fees, not too close to tipoff), reported as `main_*` blockers;
+- Novig's book passes the same HTTP freshness check, both legs' snapshots are
+  within `max_skew_seconds`, and the market is open with depth;
+- Novig's `voids` value is `FMV` or `PUSH`. Anything else blocks until reviewed;
+- the per-market fee is known. The fee ceiling uses the worst price at or below
+  the cap and rounds UP to the cent, because Novig doesn't document rounding.
+
+Each Novig opportunity's fingerprint includes Novig's market id, type, strike
+and void terms. Before delivery the second check re-reads Novig's market, event
+and book, and only a candidate with the same fingerprint is sent. Novig alerts
+carry no app link. Follow-up sampling records Novig alerts as `unknown`.

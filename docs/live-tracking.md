@@ -145,9 +145,9 @@ use a separate qualified type and must carry a recheck timestamp before sending.
 - [Polymarket NBA events](https://docs.polymarket.us/api-reference/sports/get-events-by-league-slug),
   [market metadata](https://docs.polymarket.us/api-reference/markets/get-market-by-slug),
   [market books](https://docs.polymarket.us/api-reference/markets/get-market-book).
-- Novig (watch-only, opt-in): public catalog events, markets and market book
+- Novig (opt-in): public catalog events, markets and market book
   from the [official OpenAPI spec](https://docs.novig.com/). See
-  [integration notes](integrations.md#novig-watch-only-feed).
+  [integration notes](integrations.md#novig-feed-and-alerts).
 
 ## v0.2.1 verification
 

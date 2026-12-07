@@ -205,7 +205,7 @@ class NovigLiveTests(unittest.TestCase):
         watch = game['novig']
         self.assertTrue(watch['matched'])
         self.assertFalse(watch['alert_eligible'])
-        self.assertIn('novig_watch_only', watch['blockers'])
+        self.assertIn('novig_alerts_disabled', watch['alert_blockers'])
         self.assertEqual(watch['voids'], 'FMV')
         self.assertEqual(watch['asks']['yes']['price'], '0.57')
         venues = {(c['yes_venue'], c['no_venue']) for c in watch['comparisons']}
