@@ -7,6 +7,7 @@ HOSTS = {
     "kalshi": {"kalshi.com", "www.kalshi.com"},
     "polymarket_us": {"polymarket.us", "www.polymarket.us"},
     "polymarket us": {"polymarket.us", "www.polymarket.us"},
+    "novig": {"novig.com", "www.novig.com"},
 }
 
 
@@ -55,3 +56,14 @@ def nba_market_url(venue: str, market: dict, outcome: str) -> str | None:
         query = urlencode({'marketSlug': slug, 'outcomeId': matching[0]['id']})
         return f'https://polymarket.us/sports/nba/{slug.removeprefix("aec-")}?{query}'
     return None
+
+
+def novig_outcome_url(outcome_id: str) -> str | None:
+    """Novig web route observed Dec 7, 2026: /events/{outcomeId} redirects to
+    /?orderslip_outcomes={outcomeId}, opening the order slip for that team.
+    Navigation only: no amount is prefilled and nothing is submitted.
+    """
+    if not isinstance(outcome_id, str) or not re.fullmatch(
+            r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', outcome_id):
+        return None
+    return f'https://novig.com/events/{outcome_id}'

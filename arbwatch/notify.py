@@ -98,9 +98,15 @@ def send(url: str, token_env: str, payload: dict, *, auth_mode='token'):
     publish(url, token_env, body, headers, auth_mode=auth_mode)
 
 
-def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_url=None, source='demo'):
+VENUE_NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig'}
+
+
+def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_url=None, source='demo',
+              yes_venue='kalshi', no_venue='polymarket_us'):
+    if yes_venue not in VENUE_NAMES or no_venue not in VENUE_NAMES or yes_venue == no_venue:
+        raise ValueError('Choose two different supported venues')
     headers, links = link_headers({
-        'yes_venue': 'kalshi', 'no_venue': 'polymarket_us',
+        'yes_venue': yes_venue, 'no_venue': no_venue,
         'yes_market_url': yes_url, 'no_market_url': no_url,
     })
     headers.update({'Title': 'Arbwatch delivery test', 'Priority': 'default'})
@@ -109,6 +115,7 @@ def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_u
                    else 'The scanner reads supplied snapshots; this test is not a pick.')
     body = ('TEST ONLY: Arbwatch notifications are connected.\n'
             + description + '\n'
+            f'Example pair: YES on {VENUE_NAMES[yes_venue]}, NO on {VENUE_NAMES[no_venue]}.\n'
             'Any attached market links are navigation examples, not an arbitrage signal.\n'
             'No orders were submitted.')
     if links:

@@ -79,6 +79,11 @@ class NovigAlertTests(unittest.TestCase):
         self.assertGreater(c.profit, 0)
         body, headers = message(payload)
         self.assertIn('novig', body)
+        novig_leg = 'yes' if c.yes.venue == 'novig' else 'no'
+        team = c.match.long_team if novig_leg == 'yes' else c.match.short_team
+        outcome = self.por if team == 'POR' else self.sac
+        self.assertEqual(payload[novig_leg + '_market_url'], f'https://novig.com/events/{outcome}')
+        self.assertIn(f'https://novig.com/events/{outcome}', headers['Actions'])
         self.assertEqual(headers['Title'], 'Arbwatch CONDITIONAL opportunity')
 
     def test_novig_fee_ceiling_is_rounded_up_at_worst_price(self):
@@ -142,6 +147,19 @@ class NovigAlertTests(unittest.TestCase):
         self.assertIn('novig_snapshot_time_skew',
                       {b for c in t.report['games'][0]['novig']['comparisons'] for b in c['alert_blockers']})
         self.assertFalse(keys & t.invalidated_keys)
+
+    def test_delivery_test_supports_novig_and_polymarket(self):
+        from unittest.mock import patch
+        from arbwatch.notify import send_test
+        sent = {}
+        with patch('arbwatch.notify.publish', lambda url, env, body, headers, auth_mode: sent.update(body=body, headers=headers)):
+            send_test('https://ntfy.sh/topic', 'X', auth_mode='anonymous', yes_venue='novig', no_venue='polymarket_us',
+                      yes_url=f'https://novig.com/events/{self.por}',
+                      no_url='https://polymarket.us/sports/nba/nba-por-sac-2026-11-13?marketSlug=aec-nba-por-sac-2026-11-13&outcomeId=3921427')
+        self.assertIn('YES on Novig, NO on Polymarket US', sent['body'])
+        self.assertEqual(sent['headers']['Click'], f'https://novig.com/events/{self.por}')
+        with self.assertRaises(ValueError):
+            send_test('https://ntfy.sh/topic', 'X', yes_venue='novig', no_venue='novig')
 
     def test_config_requires_novig_for_alerts(self):
         with tempfile.TemporaryDirectory() as d:

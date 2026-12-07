@@ -179,8 +179,10 @@ def main(argv=None):
     parser.add_argument("--venue", choices=["kalshi", "polymarket_us"])
     parser.add_argument("--market", help="Exact public market ticker or slug; never an account ID")
     parser.add_argument("--output", default="data/capture.json")
-    parser.add_argument("--yes-url", help="Optional Kalshi market URL for the delivery test")
-    parser.add_argument("--no-url", help="Optional Polymarket US market URL for the delivery test")
+    parser.add_argument("--yes-url", help="Optional YES-leg market URL for the delivery test")
+    parser.add_argument("--no-url", help="Optional NO-leg market URL for the delivery test")
+    parser.add_argument("--yes-venue", default="kalshi", choices=["kalshi", "polymarket_us", "novig"])
+    parser.add_argument("--no-venue", default="polymarket_us", choices=["kalshi", "polymarket_us", "novig"])
     args = parser.parse_args(argv)
     try:
         if args.command == "capture":
@@ -204,7 +206,8 @@ def main(argv=None):
                 raise ValueError("Notification test requires a primary and configured ntfy_url")
             from .notify import send_test
             send_test(cfg.ntfy_url, cfg.ntfy_token_env, auth_mode=cfg.ntfy_auth_mode,
-                      yes_url=args.yes_url, no_url=args.no_url, source=cfg.source)
+                      yes_url=args.yes_url, no_url=args.no_url, source=cfg.source,
+                      yes_venue=args.yes_venue, no_venue=args.no_venue)
             print("ntfy accepted the test. Confirm receipt and market-link routing on your phone.")
             return 0
         if args.command == "check":

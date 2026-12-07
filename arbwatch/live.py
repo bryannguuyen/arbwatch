@@ -277,7 +277,7 @@ class LiveTracker:
             'fee_coefficient': str(coefs['novig']) if 'novig' in coefs else None,
             'asks': {b.outcome: {'price': str(b.levels[0].price) if b.levels else None,
                                  'quantity': b.levels[0].quantity if b.levels else 0,
-                                 'url': None} for b in books},
+                                 'url': b.market_url} for b in books},
             'comparisons': comparisons, 'alert_blockers': sorted(set(blockers)),
             'alert_eligible': not blockers,
             'conditional_opportunities': [o.payload() for o in opportunities],

@@ -70,6 +70,16 @@ class NovigAdapterTests(unittest.TestCase):
             self.assertIsNone(b.fee_per_contract)
             self.assertEqual(b.venue, 'novig')
 
+    def test_links_open_the_order_slip_for_each_team(self):
+        yes, no = novig.normalize(self.game(), self.f['book'], 'CHI', 'BKN', 1.0)
+        chi, bkn = (o['outcomeId'] for o in self.market['outcomes'])
+        self.assertEqual(yes.market_url, f'https://novig.com/events/{chi}')
+        self.assertEqual(no.market_url, f'https://novig.com/events/{bkn}')
+        from arbwatch.links import market_url, novig_outcome_url
+        self.assertIsNone(novig_outcome_url('../evil'))
+        with self.assertRaises(ValueError):
+            market_url('novig', 'https://evil.example/events/' + chi)
+
     def test_swapped_sides_follow_matched_long_team(self):
         yes, _ = novig.normalize(self.game(), self.f['book'], 'BKN', 'CHI', 1.0)
         self.assertEqual(yes.levels[0].price, D('0.435'))

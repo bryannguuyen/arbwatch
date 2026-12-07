@@ -145,4 +145,5 @@ both directions) can alert only when:
 Each Novig opportunity's fingerprint includes Novig's market id, type, strike
 and void terms. Before delivery the second check re-reads Novig's market, event
 and book, and only a candidate with the same fingerprint is sent. Novig alerts
-carry no app link. Follow-up sampling records Novig alerts as `unknown`.
+link to `https://novig.com/events/{outcomeId}`, which opens Novig's order slip
+for that team (web route observed December 7, 2026; nothing is prefilled). Follow-up sampling records Novig alerts as `unknown`.

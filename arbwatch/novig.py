@@ -26,6 +26,7 @@ import json
 import re
 
 from .discovery import TEAMS
+from .links import novig_outcome_url
 from .models import Book, Level, money
 
 from .marketdata import NOVIG_BASE as BASE
@@ -128,10 +129,12 @@ def normalize(game: dict, book: dict, long_team: str, short_team: str,
     long_bids = orders.get(outcomes[long_team], [])
     short_bids = orders.get(outcomes[short_team], [])
     group = f"unreviewed:novig:{market['marketId']}"
+    # YES buys the long team's outcome; NO buys the short team's outcome.
     return [Book('novig', 'novig', market['marketId'], group, side, observed_at,
                  asks_from_bids(bids), None, rules_verified=False,
-                 tradable=market.get('status') == 'OPEN', healthy=False)
-            for side, bids in (('yes', short_bids), ('no', long_bids))]
+                 tradable=market.get('status') == 'OPEN', healthy=False,
+                 market_url=novig_outcome_url(outcomes[team]))
+            for side, bids, team in (('yes', short_bids, long_team), ('no', long_bids, short_team))]
 
 
 def coefficient(market: dict) -> Decimal:
