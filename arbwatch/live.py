@@ -255,9 +255,10 @@ class LiveTracker:
                     c['fee_basis'] = 'Novig: published per-market formula, unrounded estimate'
                     c['alert_blockers'] = sorted(set(blockers + pair_blockers))
                     comparisons.append(c)
-                possible.add(opportunity_key(alert_match, a, b))
                 if blockers or pair_blockers:
                     continue
+                # Only a pair that passed every check proves a disappearance.
+                possible.add(opportunity_key(alert_match, a, b))
                 try:
                     o = size(alert_match, a, b, coefs, evidence, self.limits)
                 except ERRORS:

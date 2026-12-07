@@ -125,6 +125,24 @@ class NovigAlertTests(unittest.TestCase):
                 self.assertEqual(self.novig_candidates(candidates), [])
                 setattr(self, attr, type(value)() if attr == 'novig_fade' else None)
 
+    def test_skewed_novig_snapshot_never_clears_an_active_alert(self):
+        t, candidates = self.confirmed()
+        keys = {c.key for c in self.novig_candidates(candidates)}
+        self.assertTrue(keys)
+        real = self.fetch
+        def skewed(url):
+            r = real(url)
+            if url.startswith(NOVIG_BASE) and url.endswith('/book'):
+                from email.utils import formatdate
+                r = type(r)(r.url, r.requested_at, r.received_at, r.body,
+                            {**r.headers, 'date': formatdate(self.now - 4, usegmt=True)}, r.elapsed_seconds)
+            return r
+        t.fetch = skewed
+        t.poll()
+        self.assertIn('novig_snapshot_time_skew',
+                      {b for c in t.report['games'][0]['novig']['comparisons'] for b in c['alert_blockers']})
+        self.assertFalse(keys & t.invalidated_keys)
+
     def test_config_requires_novig_for_alerts(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / 'c.toml'
