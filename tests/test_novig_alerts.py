@@ -147,6 +147,9 @@ class NovigAlertTests(unittest.TestCase):
         self.assertIn('novig_snapshot_time_skew',
                       {b for c in t.report['games'][0]['novig']['comparisons'] for b in c['alert_blockers']})
         self.assertFalse(keys & t.invalidated_keys)
+        section = t.report['games'][0]['novig']
+        self.assertFalse(section['alert_eligible'])
+        self.assertIn('novig_snapshot_time_skew', section['alert_blockers'])
 
     def test_delivery_test_supports_novig_and_polymarket(self):
         from unittest.mock import patch

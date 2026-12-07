@@ -237,6 +237,7 @@ class LiveTracker:
         alert_match = replace(match, rules_fingerprint=novig.fingerprint(match.rules_fingerprint, market))
         yes, no = books
         comparisons, opportunities, possible = [], [], set()
+        skewed, checked_pairs = 0, 0
         for venue, leg in legs.items():
             if not leg:
                 continue
@@ -248,6 +249,8 @@ class LiveTracker:
             if (proof.snapshot_at is None or other_proof.snapshot_at is None
                     or abs(proof.snapshot_at - other_proof.snapshot_at) > self.limits.max_skew_seconds):
                 pair_blockers.append('novig_snapshot_time_skew')
+            checked_pairs += 1
+            skewed += bool(pair_blockers)
             evidence = {'novig': proof, venue: other_proof}
             for a, b in ((yes, other_no), (other_yes, no)):
                 c = self.compare(a, b, coefs if {a.venue, b.venue} <= set(coefs) else {})
@@ -270,6 +273,9 @@ class LiveTracker:
         if not blockers:
             # As in evaluate(): a clean read proves its own disappearance.
             self.invalidated_keys.update(possible - {o.key for o in opportunities})
+        if checked_pairs and skewed == checked_pairs:
+            # No pair can alert, so the section must not report "ALERTS ON".
+            blockers.append('novig_snapshot_time_skew')
         section = {
             'matched': True, 'market_id': market['marketId'], 'voids': market.get('voids'),
             'requested_at': response.requested_at, 'received_at': response.received_at,
