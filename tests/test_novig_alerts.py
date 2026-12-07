@@ -87,10 +87,26 @@ class NovigAlertTests(unittest.TestCase):
         self.assertEqual(headers['Title'], 'Arbwatch CONDITIONAL opportunity')
 
     def test_novig_fee_ceiling_is_rounded_up_at_worst_price(self):
-        self.assertEqual(fee_ceiling('novig', D('0.03'), D('0.30'), 100), D('0.63'))
-        self.assertEqual(fee_ceiling('novig', D('0.03'), D('0.90'), 1), D('0.01'))
+        self.assertEqual(fee_ceiling('novig', D('0.03'), D('0.30'), 100, fills=1), D('0.63'))
+        self.assertEqual(fee_ceiling('novig', D('0.03'), D('0.90'), 1, fills=1), D('0.01'))
+        self.assertEqual(fee_ceiling('novig', D('0'), D('0.30'), 100, fills=5), D('0'))
         with self.assertRaises(ValueError):
-            fee_ceiling('novig', D('2'), D('0.30'), 1)
+            fee_ceiling('novig', D('2'), D('0.30'), 1, fills=1)
+        with self.assertRaises(ValueError):
+            fee_ceiling('novig', D('0.03'), D('0.30'), 1)  # Unknown fill count fails closed.
+
+    def test_fee_ceiling_covers_separately_rounded_fills(self):
+        # 100 contracts at 0.30 hit as 40 resting orders, each fee rounded up to a cent.
+        per_fill = [D('0.03') * D('2.5') * D('0.30') * D('0.70')] * 40
+        rounded = sum(-(-f // D('.01')) * D('.01') for f in per_fill)
+        self.assertGreaterEqual(fee_ceiling('novig', D('0.03'), D('0.30'), 100, fills=40), rounded)
+        from arbwatch.opportunities import fills_needed
+        from arbwatch.models import Book, Level
+        b = Book('novig', 'novig', 'm', 'g', 'yes', 0.0,
+                 (Level(D('0.30'), 10), Level(D('0.31'), 10), Level(D('0.40'), 10)), None,
+                 order_counts=(3, 4, 5))
+        self.assertEqual(fills_needed(b, 10), 3)
+        self.assertEqual(fills_needed(b, 11), 7)
 
     def test_disabled_flag_keeps_novig_watch_only(self):
         self.settings = LiveSettings(alert_policy='conditional', fee_profile='standard_direct',

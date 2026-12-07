@@ -99,10 +99,10 @@ def find(index: dict, match) -> dict | None:
     return hit
 
 
-def asks_from_bids(rows) -> tuple[Level, ...]:
+def asks_from_bids(rows, with_counts=False):
     if not isinstance(rows, list):
         raise ValueError('Missing Novig book side')
-    depth = defaultdict(Decimal)
+    depth, counts = defaultdict(Decimal), defaultdict(int)
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get('orderId'), str):
             raise ValueError('Malformed Novig resting order')
@@ -110,9 +110,12 @@ def asks_from_bids(rows) -> tuple[Level, ...]:
         if type(qty) is not int or qty <= 0 or not 0 < price < 1 or price % Decimal('0.001'):
             raise ValueError('Unsupported Novig price or quantity')
         depth[Decimal(1) - price] += qty
-    return tuple(Level(price, int((qty / UNITS_PER_CONTRACT).to_integral_value(ROUND_FLOOR)))
-                 for price, qty in sorted((p, Decimal(q)) for p, q in depth.items())
-                 if qty >= UNITS_PER_CONTRACT)
+        counts[Decimal(1) - price] += 1
+    kept = [(price, qty) for price, qty in sorted((p, Decimal(q)) for p, q in depth.items())
+            if qty >= UNITS_PER_CONTRACT]
+    levels = tuple(Level(price, int((qty / UNITS_PER_CONTRACT).to_integral_value(ROUND_FLOOR)))
+                   for price, qty in kept)
+    return (levels, tuple(counts[p] for p, _ in kept)) if with_counts else levels
 
 
 def normalize(game: dict, book: dict, long_team: str, short_team: str,
@@ -130,11 +133,14 @@ def normalize(game: dict, book: dict, long_team: str, short_team: str,
     short_bids = orders.get(outcomes[short_team], [])
     group = f"unreviewed:novig:{market['marketId']}"
     # YES buys the long team's outcome; NO buys the short team's outcome.
-    return [Book('novig', 'novig', market['marketId'], group, side, observed_at,
-                 asks_from_bids(bids), None, rules_verified=False,
-                 tradable=market.get('status') == 'OPEN', healthy=False,
-                 market_url=novig_outcome_url(outcomes[team]))
-            for side, bids, team in (('yes', short_bids, long_team), ('no', long_bids, short_team))]
+    books = []
+    for side, bids, team in (('yes', short_bids, long_team), ('no', long_bids, short_team)):
+        levels, counts = asks_from_bids(bids, with_counts=True)
+        books.append(Book('novig', 'novig', market['marketId'], group, side, observed_at,
+                          levels, None, rules_verified=False,
+                          tradable=market.get('status') == 'OPEN', healthy=False,
+                          market_url=novig_outcome_url(outcomes[team]), order_counts=counts))
+    return books
 
 
 def coefficient(market: dict) -> Decimal:
