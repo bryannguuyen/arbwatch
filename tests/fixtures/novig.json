@@ -1,0 +1,139 @@
+{
+ "_note": "Trimmed real responses from Novig's public, unauthenticated API (api.novig.com/v3/public), captured 2026-12-07 without credentials. Order lists shortened; values unchanged. captured_at is approximate (request time was not recorded).",
+ "captured_at": 1796669700.0,
+ "events": {
+  "items": [
+   {
+    "eventId": "01a243d0-6214-7ef1-921d-914fde7a69f2",
+    "description": "Brooklyn Nets @ Chicago Bulls",
+    "sport": "BASKETBALL",
+    "league": "NBA",
+    "status": "OPEN_PREGAME",
+    "startsTs": 1796691900000,
+    "ids": {
+     "oo": "2026120814E14BE9",
+     "sr": "sr:match:77265458"
+    }
+   },
+   {
+    "eventId": "01a0fde4-7409-7cb0-8b6c-f418aadd99d3",
+    "description": "NBA Cup MVP",
+    "sport": "BASKETBALL",
+    "league": "NBA",
+    "status": "OPEN_PREGAME",
+    "startsTs": 1803587110540,
+    "ids": {
+     "oo": "type_nba_cup_mvp-sport_basketball-league_nba"
+    }
+   }
+  ]
+ },
+ "markets": {
+  "items": [
+   {
+    "marketId": "01a243d0-6279-7ce0-81ed-4aeeede78e36",
+    "description": "CHI",
+    "eventId": "01a243d0-6214-7ef1-921d-914fde7a69f2",
+    "marketType": "MONEY",
+    "strike": "0",
+    "status": "OPEN",
+    "voids": "FMV",
+    "startsTs": 1796691900000,
+    "fee": {
+     "preGame": {
+      "coefficient": "0.03",
+      "makerCredit": "0"
+     },
+     "live": {
+      "coefficient": "0.06",
+      "makerCredit": "0.1"
+     },
+     "coefficient": "0.06",
+     "makerCredit": "0.1",
+     "charged": "WHEN_LIVE"
+    },
+    "outcomes": [
+     {
+      "outcomeId": "01a243d0-6279-7ce0-81ed-4af444853750",
+      "name": "CHI",
+      "status": "TBD",
+      "subjectId": "169ebbb6-a15a-41d9-b32b-6e63fbbb4d22",
+      "last": "0.57",
+      "bid": {
+       "price": "0.565",
+       "qty": 2082080
+      }
+     },
+     {
+      "outcomeId": "01a243d0-6279-7ce0-81ed-4b0fd8650064",
+      "name": "BKN",
+      "status": "TBD",
+      "subjectId": "c9bd02a0-4f3b-49a5-88e2-526ecc223573",
+      "last": "0.43",
+      "bid": {
+       "price": "0.43",
+       "qty": 1030123
+      }
+     }
+    ],
+    "volume": 7044660,
+    "openInterest": 6140876
+   }
+  ]
+ },
+ "book": {
+  "marketId": "01a243d0-6279-7ce0-81ed-4aeeede78e36",
+  "seq": 30177,
+  "orders": {
+   "01a243d0-6279-7ce0-81ed-4af444853750": [
+    {
+     "orderId": "01a251d1-e16c-7f22-b292-7d5b0036c13b",
+     "price": "0.565",
+     "qty": 93489
+    },
+    {
+     "orderId": "01a251d6-c24a-7a42-a251-8d525a72bd18",
+     "price": "0.565",
+     "qty": 15600
+    },
+    {
+     "orderId": "01a251cd-9f45-7933-8e8a-d8163f474b5c",
+     "price": "0.56",
+     "qty": 115
+    },
+    {
+     "orderId": "01a251cd-d041-76f0-8db9-f0d3575715ff",
+     "price": "0.56",
+     "qty": 300
+    },
+    {
+     "orderId": "01a251e0-8cbb-7a40-8ecd-98f1544980ef",
+     "price": "0.555",
+     "qty": 234293
+    }
+   ],
+   "01a243d0-6279-7ce0-81ed-4b0fd8650064": [
+    {
+     "orderId": "01a251d4-25cb-7081-acb8-c626a63c5ab4",
+     "price": "0.43",
+     "qty": 18460
+    },
+    {
+     "orderId": "01a251d4-cb1c-7050-8d19-4d0429673d6d",
+     "price": "0.43",
+     "qty": 200
+    },
+    {
+     "orderId": "01a251ce-1572-7fe0-a0fb-55fc3d6a78eb",
+     "price": "0.425",
+     "qty": 50000
+    },
+    {
+     "orderId": "01a251c4-f726-7730-af78-4c791b101bcb",
+     "price": "0.42",
+     "qty": 238095
+    }
+   ]
+  }
+ }
+}

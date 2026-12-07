@@ -20,3 +20,10 @@ their raw order books and public fee metadata captured on this Mac on November
 13, 2026 Pacific. Request/receipt times and original exchange timestamps remain
 unchanged. No credentials or account data are included. The fixture establishes
 identity matching and decoding, not equivalent settlement or executable profit.
+# Novig public API fixture
+
+`novig.json` holds trimmed real responses from Novig's unauthenticated public
+routes (`/v3/public/catalog/events`, `/catalog/markets`, `/catalog/markets/{id}/book`),
+captured December 7, 2026 without any key. Order lists are shortened; prices,
+quantities and IDs are unchanged. `captured_at` is approximate. Novig is
+watch-only in arbwatch: these books are never alert-eligible.

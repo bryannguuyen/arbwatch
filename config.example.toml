@@ -13,6 +13,7 @@ max_games = 20 # Earliest games first; capped at 25 to bound network/storage use
 alert_policy = "strict" # "conditional" accepts normal-settlement assumptions explicitly.
 fee_profile = "unknown" # "standard_direct" only for official apps with standard direct-account fees.
 min_seconds_to_start = 60
+novig = false # true: also show Novig prices (public data, no key). Watch-only, never alerts.
 
 [risk]
 max_contracts = 100

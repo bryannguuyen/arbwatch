@@ -70,7 +70,10 @@ def load(path: str | Path) -> Config:
     settings = LiveSettings(timing(live.get('discovery_seconds', 60)),
                             timing(live.get('horizon_hours', 48)), live.get('max_games', 20),
                             live.get('alert_policy', 'strict'), live.get('fee_profile', 'unknown'),
-                            timing(live.get('min_seconds_to_start', 60)))
+                            timing(live.get('min_seconds_to_start', 60)),
+                            live.get('novig', False))
+    if type(settings.novig) is not bool:
+        raise ValueError('live.novig must be true or false')
     if (not 30 <= settings.discovery_seconds <= 300 or not 1 <= settings.horizon_hours <= 168
             or type(settings.max_games) is not int or not 1 <= settings.max_games <= 25
             or (source == 'live' and poll < 5)):

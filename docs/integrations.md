@@ -10,7 +10,7 @@ implementation; API schemas and fees change.
 | Kalshi | [Order books](https://docs.kalshi.com/getting_started/orderbook_responses), [WebSocket](https://docs.kalshi.com/websockets/orderbook-updates), [API index](https://docs.kalshi.com/llms.txt) | Public NBA polling/capture implemented; streaming planned |
 | Polymarket US | [Documentation](https://docs.polymarket.us/), [Orders](https://docs.polymarket.us/api-reference/orders/create-order) | Public NBA polling/capture implemented; US product only |
 | ProphetX | [Integration guide](https://docs.prophetx.co/docs/integration), [API access](https://docs.prophetx.co/docs/getting-api-keys) | Planned |
-| Novig | [Developer docs](https://docs.novig.com/), [Fees](https://support.novig.com/en/articles/16195057-fees-on-novig) | Planned; eligibility required |
+| Novig | [Developer docs](https://docs.novig.com/), [Fees](https://support.novig.com/en/articles/16195057-fees-on-novig) | Watch-only public NBA moneyline polling (opt-in); never alerts |
 | FanDuel Predicts | [Product](https://www.fanduel.com/predicts) | Authorized data/trading access unverified |
 | DraftKings Predictions | [Product](https://predictions.draftkings.com/en) | Authorized data/trading access unverified |
 
@@ -101,3 +101,29 @@ Unknown shapes or ambiguous side IDs receive no generated URL. User-supplied
 snapshot URLs are validated against the venue's HTTPS hostname but the producer
 still owns correct market/side mapping. Links do not mark rules or fees verified,
 do not prefill dollar amounts, and cannot execute trades.
+
+## Novig watch-only feed
+
+Checked December 7, 2026 against the official OpenAPI spec
+(`docs.novig.com/api-reference/spec-files/openapi-v3.json`). Enable with
+`[live] novig = true`. It is off by default.
+
+- Uses only the unauthenticated `/v3/public/catalog/{events,markets}` and
+  `/v3/public/catalog/markets/{id}/book` routes. No key, signing, account or
+  order route is used, and `get_public` refuses every other Novig path. Novig
+  says these replies are edge-cached and can be a few seconds old.
+- Novig still blocks some states by IP (Arizona, Michigan, Nevada at time of
+  writing) and rejects VPNs. Do not route around that.
+- Games are matched to an existing Kalshi/Polymarket match by Eastern date and
+  the Kalshi-style team codes Novig uses as outcome names, with start times
+  within 3 hours. Only open pregame `MONEY` markets with `strike` 0 are used.
+- The book holds bids only. The ask to buy team A is `1 - bid` on team B,
+  sized by team B's resting quantity. One Novig contract pays $0.01, so
+  quantities are divided by 100 and floored to $1 contracts.
+- Fees use the per-market `fee.preGame` terms: `coefficient * P * (1 - P)` per
+  contract. Per-fill rounding is not documented, so the estimate is unrounded.
+- NBA moneylines currently report `voids: FMV` (fair-market-value settlement on
+  a void), which differs from a refund. Settlement equivalence is unreviewed.
+- Novig books have `rules_verified=false`, `healthy=false` and no fee, so the
+  scanner rejects them. Comparisons go in each game's `novig` section with
+  `alert_eligible: false`. A Novig outage never changes the main tracker state.
