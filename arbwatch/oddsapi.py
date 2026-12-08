@@ -379,8 +379,9 @@ class OddsTracker:
                 events.extend(data)
             except OddsApiError as exc:
                 errors[sport] = str(exc)
-                # A failed call may still have been charged; never retry at once.
-                self.budget.spend(0, {})
+                # A failed call may still have been charged: count it against the
+                # daily cap (conservatively) and never retry at once.
+                self.budget.spend(self.settings.cost_per_sport, {})
             except (ValueError, TypeError) as exc:
                 errors[sport] = type(exc).__name__
         self.fresh = True  # A scan was attempted; its report replaces the last one.

@@ -319,6 +319,8 @@ class Tracking(unittest.TestCase):
         self.assertIn('401', t.report['errors']['upcoming'])
         t.poll()
         self.assertEqual(Failing.calls, 1)  # No instant retry that could burn credits.
+        # A failed paid call still counts toward the daily cap, in case it was billed.
+        self.assertEqual(t.budget.state['credits_today'], 1)
 
     def test_free_events_check_skips_sports_without_games(self):
         client = FakeClient(events())
