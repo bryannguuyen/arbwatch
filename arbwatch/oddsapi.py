@@ -16,6 +16,7 @@ folder so restarts cannot burst through it.
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
 import math
@@ -36,6 +37,7 @@ from .runtime import write_status
 HOST = 'https://api.the-odds-api.com'
 KEY_ENV = 'ARBWATCH_ODDS_API_KEY'
 MAX_BYTES = 5_000_000
+PARALLEL = 5  # Odds API calls in flight at once during a props scan.
 MARKETS = ('h2h', 'spreads', 'totals')
 BOOK_KEY = re.compile(r'[a-z0-9_]{2,60}')
 SPORT_KEY = re.compile(r'[a-z0-9_]{2,60}')
@@ -516,7 +518,9 @@ class OddsTracker:
     def extra_markets(self, events: list, errors: dict) -> dict:
         """Per-game props and other non-featured markets. Appends to events.
         Each game costs 1 credit to list its markets, then 1 per market fetched;
-        only markets at least two bet venues offer are fetched (others can't arb)."""
+        only markets at least two bet venues offer are fetched (others can't arb).
+        Calls run in parallel (PARALLEL at a time); credits are checked before
+        each batch, so the daily cap and reserve still hold."""
         s, now = self.settings, self.clock()
         games = {}
         for e in events:
@@ -530,46 +534,80 @@ class OddsTracker:
         order = sorted(games.items(), key=lambda kv: kv[1][0])[:s.max_events_per_scan]
         stats = {'games_checked': 0, 'markets_fetched': 0, 'stopped': None}
         bet = set(s.bet_venues)
-        for event_id, (_, sport) in order:
-            if not self.budget.allows(1):
-                stats['stopped'] = 'credit_cap'
-                break
-            base = f'/v4/sports/{sport}/events/{event_id}'
+        books = ','.join(s.bookmakers)
+
+        def run(calls):
+            """[(tag, path, params)] -> {tag: (data, quota) or OddsApiError}"""
+            out = {}
+            if not calls:
+                return out
+            with ThreadPoolExecutor(max_workers=min(PARALLEL, len(calls))) as pool:
+                futures = {pool.submit(self.client.get, path, params): tag for tag, path, params in calls}
+                for f in futures:
+                    try:
+                        data, quota, _, _ = f.result()
+                        out[futures[f]] = (data, quota)
+                    except OddsApiError as exc:
+                        out[futures[f]] = exc
+            return out
+
+        # 1) List each game's markets (1 credit each), as many as the budget allows.
+        self.budget.reload()
+        affordable = [g for i, g in enumerate(order) if self.budget.allows(i + 1)]
+        if len(affordable) < len(order):
+            stats['stopped'] = 'credit_cap'
+        listings = run([(eid, f'/v4/sports/{sport}/events/{eid}/markets',
+                         {'bookmakers': books, 'dateFormat': 'iso'}) for eid, (_, sport) in affordable])
+        wanted = []
+        for eid, (_, sport) in affordable:
+            result = listings.get(eid)
+            if isinstance(result, OddsApiError):
+                errors[f'{sport} props'] = str(result)
+                self.budget.spend(1, {})
+                continue
+            listing, quota = result
+            self.budget.spend(1, quota)
+            stats['games_checked'] += 1
+            offered = {}
             try:
-                listing, quota, _, _ = self.client.get(base + '/markets', {
-                    'bookmakers': ','.join(s.bookmakers), 'dateFormat': 'iso'})
-                self.budget.spend(1, quota)
-                offered = {}
                 for book in (listing or {}).get('bookmakers') or []:
                     if book.get('key') in bet:
                         for m in book.get('markets') or []:
                             if isinstance(m.get('key'), str):
                                 offered.setdefault(m['key'], set()).add(book['key'])
-                keys = sorted(k for k, venues in offered.items()
-                              if len(venues) >= 2 and k not in s.markets and BOOK_KEY.fullmatch(k)
-                              and (s.extra_markets == ('all',) or k in s.extra_markets))
-                stats['games_checked'] += 1
-                if not keys:
-                    continue
-                if not self.budget.allows(len(keys)):
-                    stats['stopped'] = 'credit_cap'
-                    break
-                data, quota, _, _ = self.client.get(base + '/odds', {
-                    'markets': ','.join(keys), 'bookmakers': ','.join(s.bookmakers),
-                    'oddsFormat': 'decimal', 'dateFormat': 'iso',
-                    'includeLinks': 'true', 'includeBetLimits': 'true'})
-                self.budget.spend(len(keys), quota)
-                if not isinstance(data, dict):
-                    raise OddsApiError('Unexpected event odds response')
-                events.append(data)
-                stats['markets_fetched'] += len(keys)
-            except OddsApiError as exc:
-                errors[f'{sport} props'] = str(exc)
-                self.budget.spend(1, {})
+            except (AttributeError, TypeError):
+                errors[f'{sport} props'] = 'Unexpected markets response'
+                continue
+            keys = sorted(k for k, venues in offered.items()
+                          if len(venues) >= 2 and k not in s.markets and BOOK_KEY.fullmatch(k)
+                          and (s.extra_markets == ('all',) or k in s.extra_markets))
+            if keys:
+                wanted.append((eid, sport, keys))
+        # 2) Fetch the odds for those markets, again only what the budget allows.
+        planned, cost = [], 0
+        for eid, sport, keys in wanted:
+            if not self.budget.allows(cost + len(keys)):
+                stats['stopped'] = 'credit_cap'
                 break
-            except (ValueError, TypeError, AttributeError) as exc:
-                errors[f'{sport} props'] = type(exc).__name__
-                break
+            planned.append((eid, sport, keys))
+            cost += len(keys)
+        odds = run([(eid, f'/v4/sports/{sport}/events/{eid}/odds', {
+            'markets': ','.join(keys), 'bookmakers': books, 'oddsFormat': 'decimal',
+            'dateFormat': 'iso', 'includeLinks': 'true', 'includeBetLimits': 'true'})
+            for eid, sport, keys in planned])
+        for eid, sport, keys in planned:
+            result = odds.get(eid)
+            if isinstance(result, OddsApiError):
+                errors[f'{sport} props'] = str(result)
+                self.budget.spend(len(keys), {})  # May have been charged.
+                continue
+            data, quota = result
+            self.budget.spend(len(keys), quota)
+            if not isinstance(data, dict):
+                errors[f'{sport} props'] = 'Unexpected event odds response'
+                continue
+            events.append(data)
+            stats['markets_fetched'] += len(keys)
         return stats
 
     def has_games(self, sport) -> bool:
