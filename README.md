@@ -119,6 +119,10 @@ credit budget, fee estimates and what can go wrong.
 
 ## Local dashboard
 
+With `source = "oddsapi"` the dashboard opens on the **arb board**: arbs and near misses
+from the last Odds API scan, stakes split for the total you type, odds by venue, and
+your credit budget. The page reads saved scan files only and never shows the API key.
+
 Open **http://127.0.0.1:8765** on the Mac running Arbwatch. The dashboard provides
 an overview, both-venue market details, searchable opportunity/scan history,
 daily reports with CSV export, sampled follow-ups, and a manual trade journal.

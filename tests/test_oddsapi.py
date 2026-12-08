@@ -277,6 +277,12 @@ class Tracking(unittest.TestCase):
         _, params = client.calls[0]
         self.assertEqual(params['bookmakers'], 'kalshi,polymarket_us,novig,prophetx,fanduel,draftkings')
         self.assertNotIn(KEY, (self.data / 'oddsapi.json').read_text())
+        # Every quote is saved for the dashboard's odds-by-venue table; only bet venues keep links.
+        top = report['groups'][0]
+        self.assertEqual(set(top['outcomes']), set(top['best']))
+        roles = {q['venue']: q['role'] for q in top['quotes']}
+        self.assertEqual(roles.get('kalshi'), 'bet')
+        self.assertTrue(all(q['url'] is None for q in top['quotes'] if q['role'] == 'signal'))
 
     def test_alerts_when_enabled_and_message(self):
         arbs = self.tracker(FakeClient(events()), alerts=True).poll()
@@ -302,6 +308,50 @@ class Tracking(unittest.TestCase):
         self.now[0] += 270 * 60
         restarted.poll()
         self.assertEqual(len(client.calls), 2)
+
+    def test_manual_scan_skips_spacing_but_not_cap(self):
+        client = FakeClient(events())
+        t = self.tracker(client, max_credits_per_day=2)
+        t.poll()
+        self.now[0] += 30
+        t.poll(manual=True)
+        self.assertEqual(t.report['waiting'], 'scanned_under_a_minute_ago')
+        self.now[0] += 60
+        t.poll(manual=True)
+        self.assertTrue(t.fresh)
+        self.assertEqual(len(client.calls), 2)
+        self.now[0] += 120
+        # A second tracker (the dashboard) sees spending saved by the first.
+        other = self.tracker(client, max_credits_per_day=2)
+        other.poll(manual=True)
+        self.assertFalse(other.fresh)
+        self.assertEqual(other.report['waiting'], 'daily_credit_cap')
+        self.assertEqual(len(client.calls), 2)
+
+    def test_overlapping_scans_never_both_spend(self):
+        from arbwatch.runtime import instance_lock
+        client = FakeClient(events())
+        t = self.tracker(client)
+        # Another process (the tracker or the dashboard) is mid-scan.
+        with instance_lock(self.data / 'oddsapi-scan.lock'):
+            t.poll(manual=True)
+            t.poll()
+        self.assertEqual(client.calls, [])
+        self.assertEqual(t.report['waiting'], 'scan_in_progress')
+        t.poll()
+        self.assertEqual(len(client.calls), 1)
+
+    def test_failed_manual_scan_keeps_last_board(self):
+        self.tracker(FakeClient(events())).poll()
+        class Down:
+            def get(self, *a):
+                raise OddsApiError('Odds API unreachable (URLError)')
+        self.now[0] += 120
+        t = self.tracker(Down())
+        t.poll(manual=True)
+        self.assertFalse(t.fresh)
+        self.assertIn('unreachable', t.report['waiting'])
+        self.assertEqual(json.loads((self.data / 'oddsapi.json').read_text())['arbs_found'], 1)
 
     def test_daily_cap_and_reserve(self):
         client = FakeClient(events())

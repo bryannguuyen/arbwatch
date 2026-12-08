@@ -42,6 +42,7 @@ class Application:
         self.started_at = time.time()
         self.csrf = secrets.token_urlsafe(32)
         self.path = self.cfg.data_dir / 'arbwatch.db'
+        self.scan_lock = threading.Lock()
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=3)
@@ -73,6 +74,61 @@ class Application:
                 'poll_seconds': self.cfg.poll_seconds, 'limits': asdict(self.cfg.limits),
                 'live': asdict(self.cfg.live), 'notifications_configured': bool(self.cfg.ntfy_url),
                 'history_retention_days': 30, 'sample_retention_days': 7, 'sample_max_rows': 50000}}
+
+    def odds(self):
+        """The latest Odds API scan for the arb board. Never includes the API key."""
+        now = time.time()
+        status = read_json(self.cfg.data_dir / 'status.json')
+        report = read_json(self.cfg.data_dir / 'oddsapi.json')
+        budget = read_json(self.cfg.data_dir / 'oddsapi-budget.json')
+        o = getattr(self.cfg, 'oddsapi', None)
+        settings = {'source': self.cfg.source, 'max_cost': str(self.cfg.limits.max_cost),
+                    'min_profit': str(self.cfg.limits.min_profit), 'min_roi': str(self.cfg.limits.min_roi)}
+        if o is not None:
+            settings.update({'sports': list(o.sports), 'markets': list(o.markets),
+                             'bet_venues': list(o.bet_venues), 'signal_venues': list(o.signal_venues),
+                             'include_live': o.include_live, 'alerts': o.alerts,
+                             'credits_per_scan': o.cost_per_cycle,
+                             'minutes_between_scans': o.min_minutes_between_calls,
+                             'max_credits_per_day': o.max_credits_per_day,
+                             'min_credits_left': o.min_credits_left,
+                             'key_configured': bool(o.api_key)})
+        report.pop('api_key', None)
+        return {'now': now, 'version': __version__, 'report': report,
+                # The budget file is written on every spend, even when a scan's report is
+                # not; it is newer than the copy inside oddsapi.json.
+                'budget': {k: budget.get(k) for k in ('day', 'credits_today', 'last_call_at', 'remaining', 'used')}
+                          if budget else report.get('budget') or {},
+                'tracker': {'state': status.get('state'),
+                            'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
+                'settings': settings}
+
+    def scan_now(self, tracker_factory=None):
+        """One Odds API scan on request. Spends credits; never alerts or bets."""
+        o = getattr(self.cfg, 'oddsapi', None)
+        if self.cfg.source != 'oddsapi' or o is None or not o.api_key:
+            return {'ok': False, 'reason': 'Scan now needs source = "oddsapi" and an API key in config.toml'}
+        if not self.scan_lock.acquire(blocking=False):
+            return {'ok': False, 'reason': 'A scan is already running'}
+        try:
+            from .oddsapi import OddsApiError, OddsTracker
+            tracker = (tracker_factory or OddsTracker)(o, self.cfg.limits, self.cfg.data_dir)
+            try:
+                tracker.poll(manual=True)
+            except OddsApiError as exc:
+                return {'ok': False, 'reason': str(exc)}
+            reasons = {'scanned_under_a_minute_ago': 'You scanned less than a minute ago',
+                       'daily_credit_cap': 'Today\'s credit cap is used up (max_credits_per_day)',
+                       'credit_reserve': 'Credits are down to your reserve (min_credits_left)',
+                       'scan_in_progress': 'arbwatch is scanning right now; try again in a few seconds'}
+            if not tracker.fresh:
+                why = tracker.report.get('waiting')
+                return {'ok': False, 'reason': reasons.get(why, why or 'Scan skipped')}
+            r = tracker.report
+            return {'ok': True, 'arbs_found': r.get('arbs_found', 0), 'markets': r.get('markets_received', 0),
+                    'errors': r.get('errors', {}), 'credits_left': (r.get('budget') or {}).get('remaining')}
+        finally:
+            self.scan_lock.release()
 
     def history(self, params, samples=False):
         page = integer(params, 'page', 0, 0, 100000)
@@ -222,15 +278,19 @@ def make_server(cfg, port=8765):
             path = urlsplit(self.path)
             params = parse_qs(path.query)
             try:
-                if path.path in ('/', '/app.js', '/style.css', '/icon.svg'):
-                    name = 'index.html' if path.path == '/' else path.path[1:]
-                    mime = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
-                            'style.css': 'text/css; charset=utf-8', 'icon.svg': 'image/svg+xml'}[name]
+                pages = {'/': 'board.html' if app.cfg.source == 'oddsapi' else 'index.html',
+                         '/board': 'board.html', '/classic': 'index.html'}
+                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css'):
+                    name = pages.get(path.path) or path.path[1:]
+                    mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
+                            'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]
                     return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
                 if path.path == '/api/health':
                     result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
                 elif path.path == '/api/session':
                     result = {'csrf': app.csrf}
+                elif path.path == '/api/odds':
+                    result = app.odds()
                 elif path.path == '/api/overview':
                     result = app.overview()
                 elif path.path in ('/api/history', '/api/samples'):
@@ -271,7 +331,9 @@ def make_server(cfg, port=8765):
                     return self.send_data({'error': 'Expected bounded JSON request'}, 400)
                 raw = json.loads(self.rfile.read(length))
                 path = urlsplit(self.path).path
-                if path == '/api/journal':
+                if path == '/api/scan':
+                    result = app.scan_now()
+                elif path == '/api/journal':
                     result = app.save_journal(raw)
                 elif path.startswith('/api/journal/'):
                     parts = path.split('/')
