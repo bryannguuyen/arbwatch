@@ -95,8 +95,10 @@ class Application:
                              'key_configured': bool(o.api_key)})
         report.pop('api_key', None)
         return {'now': now, 'version': __version__, 'report': report,
-                'budget': report.get('budget') or {k: budget.get(k) for k in
-                          ('day', 'credits_today', 'last_call_at', 'remaining', 'used')},
+                # The budget file is written on every spend, even when a scan's report is
+                # not; it is newer than the copy inside oddsapi.json.
+                'budget': {k: budget.get(k) for k in ('day', 'credits_today', 'last_call_at', 'remaining', 'used')}
+                          if budget else report.get('budget') or {},
                 'tracker': {'state': status.get('state'),
                             'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
                 'settings': settings}

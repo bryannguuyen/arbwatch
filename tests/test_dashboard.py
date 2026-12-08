@@ -193,6 +193,9 @@ class ArbBoardTests(unittest.TestCase):
         self.assertNotIn('secretkey123', json.dumps(result))
         self.assertTrue(result['settings']['key_configured'])
         self.assertEqual(result['budget']['remaining'], 480)
+        # A later spend (e.g. a failed Scan now) updates only the budget file; the board follows it.
+        (self.cfg.data_dir / 'oddsapi-budget.json').write_text(json.dumps({'remaining': 470, 'used': 30}))
+        self.assertEqual(Application(self.cfg).odds()['budget']['remaining'], 470)
         self.assertEqual(result['report']['kind'], 'ODDS_API_SCAN')
 
     def test_board_is_home_page_for_oddsapi(self):
