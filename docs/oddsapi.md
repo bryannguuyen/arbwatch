@@ -54,6 +54,8 @@ is not modeled; keep `min_roi` at 1% or more as a buffer.
 - FanDuel/DraftKings (not legal to bet in California) can never be a leg.
 - All legs on one venue is treated as bad data, not an arb.
 - A soccer moneyline without a Draw price is skipped.
+- Whole-number spreads and totals (e.g. 6, -3) are skipped: a result exactly on
+  the line can push on one venue and lose on another. Half-point lines only.
 - Games in progress are skipped unless `include_live = true`.
 - Quotes older than `max_quote_age_seconds` are ignored.
 - Links in alerts must be HTTPS on that venue's own website; others are dropped.

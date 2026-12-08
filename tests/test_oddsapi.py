@@ -151,6 +151,20 @@ class Engine(unittest.TestCase):
                                 (q('A', '3'), q('B', '3')))
         self.assertIsNone(arbscan.find_arb(g, self.settings, Decimal('100'), NOW))
 
+    def test_whole_number_lines_never_arb(self):
+        q = lambda venue, outcome, odds: arbscan.Quote(venue, outcome, Decimal(odds), NOW)
+        for market, line, outcomes in (('totals', '6', ('Over 6', 'Under 6')),
+                                       ('spreads', '-3', ('A +3', 'B -3'))):
+            g = arbscan.MarketGroup('e', 'icehockey_nhl', 't', NOW + 3600, market, line, outcomes,
+                                    (q('kalshi', outcomes[0], '2.4'), q('prophetx', outcomes[1], '2.4')))
+            with self.subTest(market=market):
+                self.assertIn('integer_line_push_risk', arbscan.blockers(g, self.settings, NOW))
+                self.assertIsNone(arbscan.find_arb(g, self.settings, Decimal('100'), NOW))
+        half = arbscan.MarketGroup('e', 'icehockey_nhl', 't', NOW + 3600, 'totals', '6.5',
+                                   ('Over 6.5', 'Under 6.5'),
+                                   (q('kalshi', 'Over 6.5', '2.4'), q('prophetx', 'Under 6.5', '2.4')))
+        self.assertIsNotNone(arbscan.find_arb(half, self.settings, Decimal('100'), NOW))
+
     def test_in_play_blocked_by_default(self):
         g = find(self.found, 'nba1', 'h2h')
         later = g.commence_at + 60
