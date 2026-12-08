@@ -117,7 +117,8 @@ class Application:
                 return {'ok': False, 'reason': str(exc)}
             reasons = {'scanned_under_a_minute_ago': 'You scanned less than a minute ago',
                        'daily_credit_cap': 'Today\'s credit cap is used up (max_credits_per_day)',
-                       'credit_reserve': 'Credits are down to your reserve (min_credits_left)'}
+                       'credit_reserve': 'Credits are down to your reserve (min_credits_left)',
+                       'scan_in_progress': 'arbwatch is scanning right now; try again in a few seconds'}
             if not tracker.fresh:
                 why = tracker.report.get('waiting')
                 return {'ok': False, 'reason': reasons.get(why, why or 'Scan skipped')}

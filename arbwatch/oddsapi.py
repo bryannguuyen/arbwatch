@@ -31,7 +31,7 @@ from . import __version__
 from . import arbscan
 from .arbscan import FeeModel, MarketGroup, Quote
 from .models import money
-from .runtime import write_status
+from .runtime import instance_lock, write_status
 
 HOST = 'https://api.the-odds-api.com'
 KEY_ENV = 'ARBWATCH_ODDS_API_KEY'
@@ -365,8 +365,20 @@ class OddsTracker:
 
     def poll(self, manual: bool = False) -> list:
         """Scan if the budget allows; returns alert-ready arbs (empty when waiting).
-        manual=True is the dashboard's Scan now: it skips the scheduled spacing only."""
+        manual=True is the dashboard's Scan now: it skips the scheduled spacing only.
+
+        An OS file lock covers the budget check, the paid calls and the spend, so the
+        tracker and the dashboard can never both pass the daily cap check at once."""
         self.fresh = False
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with instance_lock(self.data_dir / 'oddsapi-scan.lock'):
+                return self._poll(manual)
+        except RuntimeError:
+            self.report = {**self.report, 'waiting': 'scan_in_progress'}
+            return []
+
+    def _poll(self, manual: bool) -> list:
         cost = self.settings.cost_per_cycle
         reason = self.budget.wait_reason(cost, manual)
         if reason and manual:

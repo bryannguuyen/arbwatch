@@ -313,6 +313,19 @@ class Tracking(unittest.TestCase):
         self.assertEqual(other.report['waiting'], 'daily_credit_cap')
         self.assertEqual(len(client.calls), 2)
 
+    def test_overlapping_scans_never_both_spend(self):
+        from arbwatch.runtime import instance_lock
+        client = FakeClient(events())
+        t = self.tracker(client)
+        # Another process (the tracker or the dashboard) is mid-scan.
+        with instance_lock(self.data / 'oddsapi-scan.lock'):
+            t.poll(manual=True)
+            t.poll()
+        self.assertEqual(client.calls, [])
+        self.assertEqual(t.report['waiting'], 'scan_in_progress')
+        t.poll()
+        self.assertEqual(len(client.calls), 1)
+
     def test_failed_manual_scan_keeps_last_board(self):
         self.tracker(FakeClient(events())).poll()
         class Down:
