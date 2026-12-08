@@ -49,7 +49,8 @@ LINK_DOMAINS = {
     'fanduel': ('fanduel.com',), 'draftkings': ('draftkings.com',),
 }
 VENUE_NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
-               'prophetx': 'ProphetX', 'fanduel': 'FanDuel', 'draftkings': 'DraftKings'}
+               'prophetx': 'ProphetX', 'fanduel': 'FanDuel', 'draftkings': 'DraftKings',
+               'pinnacle': 'Pinnacle'}
 
 
 class OddsApiError(Exception):

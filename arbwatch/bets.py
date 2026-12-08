@@ -149,6 +149,9 @@ def summary(bets: list, transactions: list) -> dict:
         total += balance
     realized = sum((k['profit'] for k in kinds.values()), Decimal(0))
     clvs = [c for c in (clv(b) for b in bets) if c is not None]
+    # Expected profit if the closing fair price was right: stake x CLV. Compare with what happened.
+    expected = sum((money(b['stake']) * clv(b) for b in bets if clv(b) is not None), Decimal(0))
+    actual = sum((profit(b) for b in bets if clv(b) is not None and profit(b) is not None), Decimal(0))
     settled_stake = sum((k['staked'] for k in kinds.values()), Decimal(0))
     open_stake = sum((v['open'] for v in venues.values()), Decimal(0))
     return {
@@ -157,7 +160,8 @@ def summary(bets: list, transactions: list) -> dict:
         'realized_profit': str(realized),
         'roi': None if not settled_stake else str(round(realized / settled_stake, 4)),
         'clv': {'bets': len(clvs), 'average': str(round(sum(clvs) / len(clvs), 4)) if clvs else None,
-                'beat_close': sum(c > 0 for c in clvs)},
+                'beat_close': sum(c > 0 for c in clvs), 'expected_profit': str(expected.quantize(Decimal('0.01'))),
+                'actual_profit': str(actual.quantize(Decimal('0.01')))},
         'rebalance': rebalance({n: money(v['balance']) for n, v in out_venues.items() if n != 'other'}),
         'by_kind': {k: {**v, 'staked': str(v['staked']), 'profit': str(v['profit'])}
                     for k, v in kinds.items() if v['bets']},

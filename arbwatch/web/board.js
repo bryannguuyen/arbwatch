@@ -9,6 +9,7 @@ const VENUES = {
   prophetx: {name: 'ProphetX', short: 'PX', cls: 'v-px', domains: ['prophetx.co']},
   fanduel: {name: 'FanDuel', short: 'FD', cls: 'v-ref', domains: []},
   draftkings: {name: 'DraftKings', short: 'DK', cls: 'v-ref', domains: []},
+  pinnacle: {name: 'Pinnacle', short: 'PIN', cls: 'v-ref', domains: []},
   prizepicks: {name: 'PrizePicks', short: 'PP', cls: 'v-dfs', domains: []},
   underdog: {name: 'Underdog', short: 'UD', cls: 'v-dfs', domains: []},
   pick6: {name: 'DK Pick6', short: 'P6', cls: 'v-dfs', domains: []},
@@ -365,7 +366,7 @@ function betsView() {
     ${tile('Bankroll', money(bank), 'Cash in apps + money in open bets')}
     ${tile('Realized profit', money(pnl, true), s.roi == null ? 'No settled bets yet' : `ROI ${pct(Number(s.roi))} on settled bets`, pnl >= 0 ? 'pos' : 'neg')}
     ${tile('In open bets', money(Number(s.open_stake)), 'Not settled yet')}
-    ${tile('Closing line value', s.clv?.average == null ? '—' : (Number(s.clv.average) >= 0 ? '+' : '') + (Number(s.clv.average) * 100).toFixed(1) + '%', s.clv?.bets ? `Beat the close on ${s.clv.beat_close} of ${s.clv.bets} bets` : 'Shows once a logged bet sees a scan before its game', Number(s.clv?.average) >= 0 ? 'pos' : 'neg')}
+    ${tile('Closing line value', s.clv?.average == null ? '—' : (Number(s.clv.average) >= 0 ? '+' : '') + (Number(s.clv.average) * 100).toFixed(1) + '%', s.clv?.bets ? `Beat the close on ${s.clv.beat_close} of ${s.clv.bets} bets. Expected ${money(Number(s.clv.expected_profit), true)}, actual ${money(Number(s.clv.actual_profit), true)} (the gap is luck)` : 'Shows once a logged bet sees a scan before its game', Number(s.clv?.average) >= 0 ? 'pos' : 'neg')}
     <div class="tile"><small>Goal</small><b>${Math.round(frac * 100)}%</b><div class="goal"><i data-w="${(frac * 100).toFixed(1)}"></i></div><span>${money(bank)} of <button class="mini" id="set-goal">${money(g)}</button></span></div>
    </div>
    <div class="bets-grid">

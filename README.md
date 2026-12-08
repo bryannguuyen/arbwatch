@@ -219,6 +219,18 @@ and **Bets & bankroll** shows how much your odds beat it. Beating the close over
 is the best early sign your +EV bets are real. **Bets & bankroll** also suggests transfers
 when one app's balance runs low.
 
+## Kalshi maker arbs, pick'em boosts, Pinnacle
+
+- **Kalshi maker arbs** lists near-arbs that become arbs if you post a Kalshi limit bid
+  (default 1¢ under the ask) instead of taking the ask. Kalshi charges makers
+  0.0175 × P × (1−P) per contract versus 0.07 for takers, and some series charge makers
+  nothing. Post the bid first and hedge only after it fills.
+- **Fantasy props / Optimizer** take a payout boost % (e.g. 30 for a Pick6 30% boost:
+  6x becomes 7.8x on the full hit) and recompute break-evens and slip EV.
+- Pinnacle can be a sharp reference: add `"pinnacle"` to `signal_venues` (and optionally
+  `ev_reference = ["pinnacle"]`). It is one more bookmaker, so with the default 4 bet + 2
+  signal + 4 pick'em venues you go past 10 books and every odds call costs double.
+
 ## Local dashboard
 
 With `source = "oddsapi"` or `"all"` the dashboard opens on the **arb board** (direct-feed alerts are under `/classic`): arbs and near misses

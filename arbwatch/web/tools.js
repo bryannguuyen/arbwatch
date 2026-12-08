@@ -443,10 +443,12 @@ const DFS = [
   {key: 'pick6', name: 'DK Pick6', feed: true}, {key: 'dabble_us_dfs', name: 'Dabble', feed: true},
   {key: 'betr', name: 'Betr Picks', feed: false}, {key: 'parlayplay', name: 'ParlayPlay', feed: true},
 ];
-const F = {app: 'prizepicks', slip: 'Flex 5', entry: 10, pay: {}};
+const F = {app: 'prizepicks', slip: 'Flex 5', entry: 10, pay: {}, boost: 0};
 try { Object.assign(F, JSON.parse(localStorage.getItem('aw-fantasy') || '{}')); } catch {}
 const saveF = () => { try { localStorage.setItem('aw-fantasy', JSON.stringify(F)); } catch {} };
-const payouts = (app, slip) => F.pay[app + '|' + slip] || PP[slip];
+const basePay = (app, slip) => F.pay[app + '|' + slip] || PP[slip];
+// A payout boost (e.g. Pick6's 30% NHL boost: 6x becomes 7.8x) raises the all-correct payout.
+const payouts = (app, slip) => { const b = 1 + (Number(F.boost) || 0) / 100; return basePay(app, slip).map((m, i) => i ? m : Math.round(m * b * 100) / 100); };
 const slipSize = slip => Number(slip.split(' ')[1]);
 function choose(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; }
 // Chance distribution of how many legs hit, legs independent.
@@ -488,7 +490,8 @@ function bestSlip(legs, n) {
 }
 function appChips() {
   return `<div class="chips">${DFS.map(a => `<button class="chip ${F.app === a.key ? 'on' : ''}" data-t="fapp" data-v="${a.key}">${chip(a.key)} ${esc(a.name)}</button>`).join('')}</div>
-   <div class="chips"><small>SLIP</small>${Object.keys(PP).map(k => `<button class="chip ${F.slip === k ? 'on' : ''}" data-t="fslip" data-v="${k}">${k}-pick</button>`).join('')}</div>`;
+   <div class="chips"><small>SLIP</small>${Object.keys(PP).map(k => `<button class="chip ${F.slip === k ? 'on' : ''}" data-t="fslip" data-v="${k}">${k}-pick</button>`).join('')}
+   <label class="boost">Payout boost %<input id="f-boost" type="number" min="0" max="200" step="5" value="${esc(F.boost || 0)}" title="e.g. 30 for a 30% boost on the full-hit payout"></label></div>`;
 }
 const legRow = (l, need) => `<tr><td><b>${esc(l.player)}</b><br><small class="muted">${esc(l.g.title)}</small></td><td class="side-${l.side}">${esc(cap(l.side))} ${esc(l.point ?? '')} ${esc(statName(l.stat))}</td>
   <td><b>${(l.p * 100).toFixed(1)}%</b></td><td>${(need * 100).toFixed(1)}%</td><td class="${l.p > need ? 'pos' : 'muted'}">${l.p > need ? '+EV' : 'Skip'}</td>
@@ -504,7 +507,7 @@ TOOLS.fantasy = {
     const missing = app.feed && !(state.data?.report?.dfs_venues || []).includes(app.key);
     el.querySelector('#fantasy').innerHTML = `<p class="note">Each pick's hit chance is the fair price from FanDuel/DraftKings with their cut removed, on the <b>same line</b>. A pick is +EV when its hit chance beats what the slip needs to break even. ${app.feed ? '' : `${esc(app.name)} has no price feed, so these are the reference books' lines: check ${esc(app.name)} posts the same line before you add a pick.`}</p>
       ${appChips()}
-      <p class="note">${esc(app.name)} ${esc(F.slip)}-pick pays <b>${esc(mult.map(m => m + 'x').join(' / '))}</b> (all correct / one miss / two misses) → each pick needs <b>${(need * 100).toFixed(1)}%</b>. <label>Edit payouts <input class="payout" data-t2="fpay" value="${esc(mult.join(', '))}"></label></p>
+      <p class="note">${esc(app.name)} ${esc(F.slip)}-pick pays <b>${esc(mult.map(m => m + 'x').join(' / '))}</b> (all correct / one miss / two misses) → each pick needs <b>${(need * 100).toFixed(1)}%</b>. <label>Edit payouts <input class="payout" data-t2="fpay" value="${esc(basePay(F.app, F.slip).join(', '))}"></label></p>
       ${missing ? `<p class="note warn">${esc(app.name)} isn't in your scan. Add it to dfs_venues under [oddsapi] in config.toml${app.key === 'dabble_us_dfs' ? ' (Dabble needs a paid Odds API plan and pushes you past 10 books, so every odds call costs double)' : ''}.</p>` : ''}
       ${!legs.length ? empty('No picks yet', 'Pick\'em lines come with player props: set extra_markets = "all" under [oddsapi], then Scan now.')
         : `<h2 class="t-h">${plus.length} +EV pick${plus.length === 1 ? '' : 's'} <small>of ${legs.length} with a fair price</small></h2><table class="ptable"><thead><tr><th>Player</th><th>Pick</th><th>Hits</th><th>Needs</th><th></th><th>Fair from</th></tr></thead><tbody>${legs.slice(0, 150).map(l => legRow(l, need)).join('')}</tbody></table>`}`;
@@ -551,6 +554,7 @@ document.addEventListener('change', e => {
     if (nums.length && nums[0] > 1 && nums.length <= 3) F.pay[F.app + '|' + F.slip] = nums; else delete F.pay[F.app + '|' + F.slip];
     saveF(); renderList();
   }
+  if (t.id === 'f-boost') { F.boost = Math.max(0, Math.min(200, Number(t.value) || 0)); saveF(); renderList(); }
   if (t.id === 'f-entry') { F.entry = Math.max(1, Number(t.value) || 10); saveF(); renderList(); }
 });
 
@@ -646,3 +650,63 @@ document.addEventListener('click', async e => {
   catch (err) { toast(err.message, 'bad'); }
   renderList();
 }, true);
+
+// ---------- Kalshi maker arbs: arbs that only work with a resting (maker) order on Kalshi ----------
+// Kalshi charges takers 0.07 x P x (1-P) per contract and makers 0.0175 x P x (1-P) (often 0 on
+// series without a maker multiplier). Posting a bid 1c under the ask is cheaper twice over.
+const MK = {improve: 1, fee: 0.0175};
+const makerOdds = (odds, improveCents) => {
+  const p = 1 / odds - improveCents / 100;
+  return p > 0.01 && p < 0.99 ? {p, odds: 1 / (p + MK.fee * p * (1 - p))} : null;
+};
+function makerArbs(all) {
+  const books = myBooks(), out = [];
+  for (const g of all) {
+    const outs = g.outcomes || [...new Set((g.quotes || []).map(q => q.outcome))];
+    if (outs.length < 2 || outs.length > 3) continue;
+    const best = o => {
+      const qs = (g.quotes || []).filter(q => q.outcome === o && q.role === 'bet' && books.has(q.venue) && q.venue !== 'kalshi' && q.after_fees);
+      return qs.sort((a, b) => eff(b) - eff(a))[0] || null;
+    };
+    const taker = outs.map(best);
+    for (const [i, o] of outs.entries()) {
+      const k = (g.quotes || []).find(q => q.venue === 'kalshi' && q.outcome === o && Number(q.odds) > 1);
+      if (!k || !books.has('kalshi')) continue;
+      const m = makerOdds(Number(k.odds), MK.improve);
+      if (!m) continue;
+      const others = outs.map((x, j) => j === i ? null : taker[j]);
+      if (others.some((q, j) => j !== i && !q)) continue;
+      const inv = 1 / m.odds + others.reduce((s, q) => s + (q ? 1 / eff(q) : 0), 0);
+      const takerInv = 1 / Math.max(Number(k.after_fees || 0), 1.0001) + others.reduce((s, q) => s + (q ? 1 / eff(q) : 0), 0);
+      if (inv >= 1 || takerInv < 1) continue;  // Only arbs that need the maker order.
+      out.push({g, outcome: o, k, m, others: others.map((q, j) => q && {q, outcome: outs[j]}).filter(Boolean), roi: 1 / inv - 1, takerRoi: 1 / takerInv - 1});
+    }
+  }
+  return out.sort((a, b) => b.roi - a.roi);
+}
+TOOLS.maker = {
+  title: 'Kalshi maker arbs',
+  count: all => makerArbs(all).length,
+  mount: () => `<div class="tool"><p class="note">Arbs that only work if you <b>post a limit order on Kalshi</b> instead of taking the ask. Makers pay about a quarter of the taker fee (0.0175 vs 0.07 × P × (1−P); some series charge makers nothing), and bidding a little under the ask gets a better price. The catch: it fills only if someone sells to you. Post the Kalshi bid first, and bet the other side only after it fills.</p>
+    <div class="pt-form"><label>Bid this many cents under the ask<input id="mk-imp" type="number" min="0" max="5" step="1" value="${MK.improve}"></label>
+    <label>Kalshi maker fee rate<input id="mk-fee" type="number" min="0" max="0.07" step="0.0025" value="${MK.fee}"></label></div><div id="maker"></div></div>`,
+  update(el, all) {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const box = el.querySelector('#maker');
+    if (!box) return;
+    const list = makerArbs(all), total = stakeTotal();
+    box.innerHTML = !list.length ? empty('No maker-only arbs in the last scan', 'These show up when Kalshi is close to an arb against your other apps. Try 2c under the ask, or check again on a busy game night.')
+      : list.slice(0, 80).map(a => {
+        const inv = [1 / a.m.odds, ...a.others.map(x => 1 / eff(x.q))], sum = inv.reduce((s, v) => s + v, 0);
+        const legs = [{venue: 'kalshi', outcome: a.outcome, stake: total * inv[0] / sum, odds: a.m.odds, label: `Bid ${Math.round(a.m.p * 100)}¢`, url: a.k.url},
+          ...a.others.map((x, j) => ({venue: x.q.venue, outcome: x.outcome, stake: total * inv[j + 1] / sum, odds: eff(x.q), label: odds(x.q.odds), url: x.q.url}))];
+        return `<article class="card"><div class="roi pos"><b>${(a.roi * 100).toFixed(2)}%</b><small>taker ${(a.takerRoi * 100).toFixed(1)}%</small></div>
+          <div class="ev"><small>${esc(when(a.g.commence_at))}</small><span>${esc(a.g.title)}</span><small class="mk">${esc(sportName(a.g.sport))} · <b>${esc(a.g.market)}</b> · Kalshi ask ${Math.round(100 / Number(a.k.odds))}¢ · profit ${money(total * (1 / sum - 1), true)} on ${money(total)} if the bid fills</small></div>
+          <div class="legs">${legs.map(l => `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(l.label)}</span>${link(l.url, l.venue) || '<span class="go off">No link</span>'}</div>`).join('')}</div></article>`;
+      }).join('');
+  },
+};
+document.addEventListener('input', e => {
+  if (e.target.id === 'mk-imp') { MK.improve = Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))); renderList(); }
+  if (e.target.id === 'mk-fee') { const v = Number(e.target.value); MK.fee = isFinite(v) ? Math.max(0, Math.min(0.07, v)) : 0.0175; renderList(); }
+});

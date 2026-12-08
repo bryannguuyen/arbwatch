@@ -66,7 +66,7 @@ class ClosingLine(unittest.TestCase):
             listed = bets.Ledger(db).list()
         linked = [b for b in listed['bets'] if b['payload'].get('market_ref')][0]
         self.assertEqual(linked['clv'], '0.0500')
-        self.assertEqual(listed['summary']['clv'], {'bets': 1, 'average': '0.0500', 'beat_close': 1})
+        self.assertEqual(listed['summary']['clv'], {'bets': 1, 'average': '0.0500', 'beat_close': 1, 'expected_profit': '2.50', 'actual_profit': '0.00'})
 
     def test_falls_back_to_best_price_without_fair(self):
         price, src = bets.closing_price({'quotes': [{'outcome': 'A', 'odds': '1.9'}, {'outcome': 'A', 'odds': '2.05'}]}, 'A')
