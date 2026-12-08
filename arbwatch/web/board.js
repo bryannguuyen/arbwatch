@@ -56,12 +56,21 @@ function split(row) {
   if (!outs.length || outs.some(o => !row.best?.[o])) return null;
   const eff = outs.map(o => Number(row.best[o].after_fees));
   if (eff.some(e => !(e > 1))) return null;
-  const implied = eff.reduce((a, e) => a + 1 / e, 0), total = stakeTotal(), payout = total / implied;
-  return {implied, roi: 1 / implied - 1, profit: payout - total, payout, total,
-    legs: outs.map((o, i) => {
-      const b = row.best[o], q = (row.quotes || []).find(x => x.venue === b.venue && x.outcome === o);
-      return {outcome: o, venue: b.venue, odds: b.odds, stake: total / (eff[i] * implied), url: b.url, limit: q?.bet_limit != null ? Number(q.bet_limit) : null};
-    })};
+  const implied = eff.reduce((a, e) => a + 1 / e, 0), wanted = stakeTotal();
+  const info = outs.map((o, i) => {
+    const b = row.best[o], q = (row.quotes || []).find(x => x.venue === b.venue && x.outcome === o);
+    return {o, b, e: eff[i], limit: q?.bet_limit != null ? Number(q.bet_limit) : null};
+  });
+  // A venue's listed bet limit caps the whole split, so every side still pays the same.
+  let total = wanted, cappedBy = null;
+  for (const x of info) {
+    if (x.limit == null) continue;
+    const most = x.limit * x.e * implied;
+    if (most < total) { total = most; cappedBy = x.b.venue; }
+  }
+  const payout = total / implied;
+  return {implied, roi: 1 / implied - 1, profit: payout - total, payout, total, wanted, cappedBy,
+    legs: info.map(x => ({outcome: x.o, venue: x.b.venue, odds: x.b.odds, stake: total / (x.e * implied), url: x.b.url, limit: x.limit}))};
 }
 function rows() {
   const r = state.data?.report?.groups || [], now = state.data?.now || Date.now() / 1000, q = state.q.trim().toLowerCase();
@@ -81,13 +90,13 @@ function bucket(all) {
 function card(g, kind) {
   const c = g.calc, roiCls = !c ? 'muted' : c.roi > 0 ? 'pos' : c.roi > -0.02 ? 'warm' : 'muted';
   const legs = c ? c.legs.map(l => {
-    const href = safeURL(l.url, l.venue), over = l.limit != null && l.stake > l.limit;
-    return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}${over ? `<span class="lim" title="Above this venue's listed limit">limit ${money(l.limit)}</span>` : ''}</div>`;
+    const href = safeURL(l.url, l.venue);
+    return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`;
   }).join('') : `<div class="leg none">${esc(missing(g))}</div>`;
   return `<article class="card ${state.sel === g.id ? 'sel' : ''} ${kind}" data-id="${esc(g.id)}" tabindex="0" aria-label="${esc(g.title)} ${esc(g.market)}">
    <div class="roi ${roiCls}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) : 'no full set'}</small></div>
    <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b></small>${g.blockers?.length && kind !== 'arb' ? `<em>${esc(g.blockers.map(blocker).join(' · '))}</em>` : ''}</div>
-   <div class="legs">${legs}</div></article>`;
+   <div class="legs">${legs}${c?.cappedBy ? `<div class="cap-note">Capped at ${money(c.total)} total by ${esc(venue(c.cappedBy).name)}'s ${money(c.legs.find(l => l.venue === c.cappedBy)?.limit)} limit</div>` : ''}</div></article>`;
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // "Vegas Golden Knights" -> "Golden Knights"; totals, spreads and Draw stay as they are.
