@@ -64,7 +64,10 @@ is not modeled; keep `min_roi` at 1% or more as a buffer.
   up to `max_quote_age_seconds` old. Always recheck each leg in the app.
 - Bet limits are taken as dollars of stake where the API reports them.
 - Venues can settle the "same" game differently (overtime, voids, postponements).
-- The dashboard does not show this source yet; use `markets`.
+- The dashboard opens on the arb board for this source: arbs, near misses, all markets,
+  a stake box that splits your total across the legs, odds by venue for each market,
+  and credits/next scan. It reads `data/oddsapi.json`, so it shows the last scan, not
+  live prices. The older Kalshi × Polymarket view is at `/classic`.
 
 ## Key safety
 

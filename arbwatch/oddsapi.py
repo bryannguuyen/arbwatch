@@ -436,6 +436,14 @@ class OddsTracker:
                              'url': q.url} for o, (q, e) in best.items()},
                 'signal': {q.outcome + ' @ ' + q.venue: str(q.odds) for q in g.quotes
                            if q.venue in s.signal_venues},
+                # Every quote in the group, for the dashboard's odds-by-venue table.
+                'quotes': [{'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
+                            'age_seconds': round(now - q.observed_at, 1),
+                            'role': 'bet' if q.venue in s.bet_venues else 'signal',
+                            'bet_limit': None if q.bet_limit is None else str(q.bet_limit),
+                            'url': q.url if q.venue in s.bet_venues else None}
+                           for q in g.quotes],
+                'outcomes': list(g.outcomes),
                 'fair_probability': None if fair is None else {o: str(round(p, 4)) for o, p in fair.items()},
                 'implied_total_after_fees': None if implied is None else str(round(implied, 4)),
                 'arb': None if arb is None else arb.payload(),

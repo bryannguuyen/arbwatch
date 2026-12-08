@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>arbwatch · Arb board</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/board.css"><script src="/board.js" defer></script></head><body>
+<a class="skip" href="#list">Skip to opportunities</a>
+<div class="app">
+<aside class="side" aria-label="Sections">
+ <a class="brand" href="/"><img src="/icon.svg" width="26" height="26" alt=""><span>arbwatch</span></a>
+ <nav>
+  <button class="nav on" data-view="arbs"><span class="ico">◆</span>Arbitrage<b id="n-arbs">0</b></button>
+  <button class="nav" data-view="near"><span class="ico">◇</span>Near misses<b id="n-near">0</b></button>
+  <button class="nav" data-view="all"><span class="ico">▤</span>All markets<b id="n-all">0</b></button>
+  <button class="nav" data-view="status"><span class="ico">◔</span>Credits &amp; scans</button>
+ </nav>
+ <div class="credits" id="side-credits"></div>
+ <div class="side-foot">
+  <a href="/classic">Classic Kalshi × Polymarket view</a>
+  <p>Paper only. arbwatch never places bets.</p>
+ </div>
+</aside>
+<div class="main">
+ <header class="top">
+  <div class="title-row">
+   <button class="menu" id="menu" aria-label="Show sections">☰</button>
+   <h1 id="title">Arbitrage</h1>
+   <div class="tabs" role="tablist" aria-label="Game timing">
+    <button role="tab" class="tab on" data-when="pre" aria-selected="true">Pre-game <b id="n-pre">0</b></button>
+    <button role="tab" class="tab" data-when="live" aria-selected="false">In-play <b id="n-live">0</b></button>
+   </div>
+  </div>
+  <div class="tools">
+   <label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="Search team or sport" autocomplete="off"></label>
+   <label class="stake" title="Total amount to split across the legs">Stake $<input id="stake" type="number" min="1" max="100000" step="1" inputmode="decimal"></label>
+   <select id="fmt" aria-label="Odds format"><option value="us">American</option><option value="dec">Decimal</option><option value="cents">Cents</option></select>
+   <button class="icon-btn" id="refresh" aria-label="Reload latest scan" title="Reload latest scan">↻</button>
+  </div>
+ </header>
+ <div class="scanbar" id="scanbar" role="status"></div>
+ <div class="body">
+  <section id="list" class="list" tabindex="-1" aria-live="polite"><div class="empty"><p>Loading the latest scan…</p></div></section>
+  <aside id="detail" class="detail" aria-label="Selected market"></aside>
+ </div>
+</div>
+</div>
+</body></html>

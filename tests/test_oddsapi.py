@@ -262,6 +262,12 @@ class Tracking(unittest.TestCase):
         _, params = client.calls[0]
         self.assertEqual(params['bookmakers'], 'kalshi,polymarket_us,novig,prophetx,fanduel,draftkings')
         self.assertNotIn(KEY, (self.data / 'oddsapi.json').read_text())
+        # Every quote is saved for the dashboard's odds-by-venue table; only bet venues keep links.
+        top = report['groups'][0]
+        self.assertEqual(set(top['outcomes']), set(top['best']))
+        roles = {q['venue']: q['role'] for q in top['quotes']}
+        self.assertEqual(roles.get('kalshi'), 'bet')
+        self.assertTrue(all(q['url'] is None for q in top['quotes'] if q['role'] == 'signal'))
 
     def test_alerts_when_enabled_and_message(self):
         arbs = self.tracker(FakeClient(events()), alerts=True).poll()

@@ -74,6 +74,32 @@ class Application:
                 'live': asdict(self.cfg.live), 'notifications_configured': bool(self.cfg.ntfy_url),
                 'history_retention_days': 30, 'sample_retention_days': 7, 'sample_max_rows': 50000}}
 
+    def odds(self):
+        """The latest Odds API scan for the arb board. Never includes the API key."""
+        now = time.time()
+        status = read_json(self.cfg.data_dir / 'status.json')
+        report = read_json(self.cfg.data_dir / 'oddsapi.json')
+        budget = read_json(self.cfg.data_dir / 'oddsapi-budget.json')
+        o = getattr(self.cfg, 'oddsapi', None)
+        settings = {'source': self.cfg.source, 'max_cost': str(self.cfg.limits.max_cost),
+                    'min_profit': str(self.cfg.limits.min_profit), 'min_roi': str(self.cfg.limits.min_roi)}
+        if o is not None:
+            settings.update({'sports': list(o.sports), 'markets': list(o.markets),
+                             'bet_venues': list(o.bet_venues), 'signal_venues': list(o.signal_venues),
+                             'include_live': o.include_live, 'alerts': o.alerts,
+                             'credits_per_scan': o.cost_per_cycle,
+                             'minutes_between_scans': o.min_minutes_between_calls,
+                             'max_credits_per_day': o.max_credits_per_day,
+                             'min_credits_left': o.min_credits_left,
+                             'key_configured': bool(o.api_key)})
+        report.pop('api_key', None)
+        return {'now': now, 'version': __version__, 'report': report,
+                'budget': report.get('budget') or {k: budget.get(k) for k in
+                          ('day', 'credits_today', 'last_call_at', 'remaining', 'used')},
+                'tracker': {'state': status.get('state'),
+                            'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
+                'settings': settings}
+
     def history(self, params, samples=False):
         page = integer(params, 'page', 0, 0, 100000)
         query = params.get('q', [''])[0][:120]
@@ -222,15 +248,19 @@ def make_server(cfg, port=8765):
             path = urlsplit(self.path)
             params = parse_qs(path.query)
             try:
-                if path.path in ('/', '/app.js', '/style.css', '/icon.svg'):
-                    name = 'index.html' if path.path == '/' else path.path[1:]
-                    mime = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
-                            'style.css': 'text/css; charset=utf-8', 'icon.svg': 'image/svg+xml'}[name]
+                pages = {'/': 'board.html' if app.cfg.source == 'oddsapi' else 'index.html',
+                         '/board': 'board.html', '/classic': 'index.html'}
+                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css'):
+                    name = pages.get(path.path) or path.path[1:]
+                    mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
+                            'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]
                     return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
                 if path.path == '/api/health':
                     result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
                 elif path.path == '/api/session':
                     result = {'csrf': app.csrf}
+                elif path.path == '/api/odds':
+                    result = app.odds()
                 elif path.path == '/api/overview':
                     result = app.overview()
                 elif path.path in ('/api/history', '/api/samples'):
