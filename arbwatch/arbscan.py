@@ -180,6 +180,84 @@ class OddsArb:
         }
 
 
+@dataclass(frozen=True)
+class EvBet:
+    """One exchange price better than the no-vig fair price from signal books.
+    Not risk-free: it wins money on average, and can lose any single bet."""
+    group: MarketGroup
+    quote: Quote
+    effective_odds: Decimal  # After the venue's fee.
+    fair_probability: Decimal
+    books: int  # Signal books behind the fair price.
+    stake: Decimal
+    max_quote_age_seconds: float
+
+    @property
+    def ev(self):
+        """Expected profit per $1 staked, after fees."""
+        return self.fair_probability * self.effective_odds - 1
+
+    @property
+    def profit(self):  # Expected profit on the stake; used for alert dedup.
+        return (self.stake * self.ev).quantize(CENT)
+
+    @property
+    def key(self):
+        g, q = self.group, self.quote
+        identity = ['ev', g.event_id, g.market, g.line, q.outcome, q.venue]
+        return 'odds:ev:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+    def payload(self):
+        g, q = self.group, self.quote
+        return {
+            'kind': 'ODDS_EV', 'source': 'the_odds_api', 'event_id': g.event_id, 'sport': g.sport,
+            'title': g.title, 'commence_at': g.commence_at, 'market': g.market, 'line': g.line,
+            'label': g.label, 'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
+            'effective_odds': str(round(self.effective_odds, 6)),
+            'fair_probability': str(round(self.fair_probability, 6)),
+            'fair_odds': str(round(1 / self.fair_probability, 4)), 'books': self.books,
+            'ev': str(round(self.ev, 6)), 'stake': str(self.stake),
+            'expected_profit': str(self.profit),
+            'bet_limit': None if q.bet_limit is None else str(q.bet_limit), 'url': q.url,
+            'leg_observed_at': [q.observed_at], 'max_age_seconds': self.max_quote_age_seconds,
+            'assumption': ('Fair price = no-vig average of the reference books; positive expected '
+                           'value, NOT a guaranteed profit. No orders placed'),
+        }
+
+
+def find_ev(group: MarketGroup, settings: Settings, fair: dict | None, books: int, max_cost: Decimal,
+            now: float, min_ev: Decimal) -> list[EvBet]:
+    """Bet-venue prices whose fee-adjusted odds beat the fair price by min_ev."""
+    if not fair or books < 1 or blockers(group, settings, now):
+        return []
+    in_play = now >= group.commence_at
+    found = []
+    for q in group.quotes:
+        p = fair.get(q.outcome)
+        if p is None or p <= 0 or not usable(q, settings, now):
+            continue
+        e = settings.fees[q.venue].effective_odds(q.odds, in_play)
+        if p * e - 1 < min_ev:
+            continue
+        stake = max_cost
+        limit = settings.limit_for(q)
+        if limit is not None:
+            stake = min(stake, limit)
+        stake = stake.quantize(CENT, ROUND_FLOOR)
+        if stake > 0:
+            found.append(EvBet(group, q, e, p, books, stake, settings.max_quote_age_seconds))
+    return sorted(found, key=lambda b: b.ev, reverse=True)
+
+
+def signal_books(group: MarketGroup, venues, now: float, max_age: float) -> int:
+    """How many signal books priced every outcome of this group (fresh)."""
+    per_book = {}
+    for q in group.quotes:
+        if q.venue in venues and -5 <= now - q.observed_at <= max_age:
+            per_book.setdefault(q.venue, set()).add(q.outcome)
+    return sum(outs == set(group.outcomes) for outs in per_book.values())
+
+
 def usable(quote: Quote, settings: Settings, now: float) -> bool:
     # A few seconds of clock difference with the feed is tolerated.
     return (quote.venue in settings.bet_venues and quote.venue in settings.fees

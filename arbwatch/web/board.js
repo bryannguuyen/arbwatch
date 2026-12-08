@@ -81,6 +81,7 @@ function bucket(all) {
   const timed = all.filter(g => state.when === 'live' ? g.live : !g.live);
   return {
     arbs: timed.filter(g => g.arb).sort((a, b) => (b.calc?.roi ?? 0) - (a.calc?.roi ?? 0)),
+    ev: timed.filter(g => g.ev?.length).sort((a, b) => Number(b.ev[0].ev) - Number(a.ev[0].ev)),
     near: timed.filter(g => !g.arb && g.calc && g.calc.legs.length > 1 && new Set(g.calc.legs.map(l => l.venue)).size > 1).sort((a, b) => b.calc.roi - a.calc.roi),
     all: timed.slice().sort((a, b) => a.commence_at - b.commence_at),
   };
@@ -97,6 +98,20 @@ function card(g, kind) {
    <div class="roi ${roiCls}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) : 'no full set'}</small></div>
    <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b></small>${g.blockers?.length && kind !== 'arb' ? `<em>${esc(g.blockers.map(blocker).join(' · '))}</em>` : ''}</div>
    <div class="legs">${legs}${c?.cappedBy ? `<div class="cap-note">Capped at ${money(c.total)} total by ${esc(venue(c.cappedBy).name)}'s ${money(c.legs.find(l => l.venue === c.cappedBy)?.limit)} limit</div>` : ''}</div></article>`;
+}
+// +EV: one bet priced better than the no-vig fair price. Not an arb: it can lose.
+// Your stake, capped by the venue's bet limit when there is one.
+const evStake = b => Math.min(stakeTotal(), b.limit != null ? Number(b.limit) : Infinity);
+function evCard(g) {
+  const top = g.ev[0], stake = evStake(top);
+  const legs = g.ev.slice(0, 3).map(b => {
+    const href = safeURL(b.url, b.venue);
+    return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} <small class="muted">fair ${esc(odds(b.fair_odds))}</small></span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`;
+  }).join('');
+  return `<article class="card ${state.sel === g.id ? 'sel' : ''} ev-card" data-id="${esc(g.id)}" tabindex="0" aria-label="${esc(g.title)} ${esc(g.market)}">
+   <div class="roi pos"><b>${pct(Number(top.ev))}</b><small>~${money(stake * Number(top.ev))} avg on ${money(stake)}</small></div>
+   <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b> · fair from ${esc(top.books)} ref book${top.books === 1 ? '' : 's'}</small></div>
+   <div class="legs">${legs}</div></article>`;
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // "Vegas Golden Knights" -> "Golden Knights"; totals, spreads and Draw stay as they are.
@@ -123,8 +138,8 @@ function renderList() {
   if (!d) return;
   const all = rows(), b = bucket(all), list = b[state.view] || [];
   $('#n-pre').textContent = all.filter(g => !g.live).length; $('#n-live').textContent = all.filter(g => g.live).length;
-  $('#n-arbs').textContent = b.arbs.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
-  $('#title').textContent = {arbs: 'Arbitrage', near: 'Near misses', all: 'All markets', status: 'Credits & scans'}[state.view];
+  $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
+  $('#title').textContent = {arbs: 'Arbitrage', ev: '+EV bets', near: 'Near misses', all: 'All markets', status: 'Credits & scans'}[state.view];
   document.body.classList.toggle('status-view', state.view === 'status');
   if (state.view === 'status') { el.innerHTML = statusView(); renderDetail(null); return; }
   if (!d.report?.groups) { el.innerHTML = empty('No scan yet', 'Start arbwatch with “python -m arbwatch run”. The board fills in after the first Odds API scan.'); renderDetail(null); return; }
@@ -132,9 +147,11 @@ function renderList() {
     const best = b.near[0];
     el.innerHTML = state.view === 'arbs'
       ? empty('No arbs in the last scan', (best ? `Closest was ${best.title} (${best.market}) at ${pct(best.calc.roi)}. ` : '') + 'Arbs are rare and short-lived. Near misses shows what came close.', best ? 'near' : null)
+      : state.view === 'ev'
+      ? empty('No +EV bets in the last scan', `None of your apps beat the FanDuel/DraftKings fair price by ${pct(Number(d.report?.ev_min ?? 0.02), false)} or more after fees. Markets need a reference price from FanDuel or DraftKings to count.`)
       : empty('Nothing here', state.q ? 'No markets match your search.' : state.when === 'live' ? 'No in-play games in the last scan.' : 'No markets in this list for the last scan.');
   } else {
-    el.innerHTML = list.slice(0, 150).map(g => card(g, g.arb ? 'arb' : 'near')).join('');
+    el.innerHTML = list.slice(0, 150).map(g => state.view === 'ev' ? evCard(g) : card(g, g.arb ? 'arb' : 'near')).join('');
   }
   if (!list.some(g => g.id === state.sel)) state.sel = list[0]?.id || null;
   renderDetail(list.find(g => g.id === state.sel) || null);
@@ -172,6 +189,7 @@ function renderDetail(g) {
    <div class="d-head"><div class="roi big ${c && c.roi > 0 ? 'pos' : 'warm'}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) + ' on ' + money(c.total) : ''}</small></div>
    <div class="d-ev"><small>${esc(when(g.commence_at))}</small><span>${esc(g.title)}</span><small>${esc(sportName(g.sport))} · ${esc(cap(g.market))}</small></div></div>
    ${c ? `<div class="legs d">${c.legs.map(l => { const href = safeURL(l.url, l.venue); return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
+   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from FanDuel/DraftKings, after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    <h3>Outcomes</h3>${payouts}
    <h3>Odds by venue</h3>${table}
    <p class="note">Profit is after estimated venue fees and assumes both sides fill at these prices. Prices move fast, so check both sites before you bet. FanDuel and DraftKings are reference only (not legal to bet in California).</p>`;
@@ -260,7 +278,7 @@ async function scanNow() {
 
 // ---------- events ----------
 function setView(v) {
-  if (!['arbs', 'near', 'all', 'status'].includes(v)) v = 'arbs';
+  if (!['arbs', 'ev', 'near', 'all', 'status'].includes(v)) v = 'arbs';
   state.view = v;
   document.querySelectorAll('.nav').forEach(n => n.classList.toggle('on', n.dataset.view === v));
   document.body.classList.remove('menu-open');

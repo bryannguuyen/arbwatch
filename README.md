@@ -134,6 +134,11 @@ per game, and only markets at least two bet venues offer are paid for. Outcome s
 complete (Over/Under, Yes/No, both teams, or both teams + Draw), like first-scorer lists, never
 count as arbs.
 
+**+EV bets.** The board's **+EV bets** list shows exchange prices that beat the no-vig fair
+price from FanDuel/DraftKings by `ev_min` (default 2%) after fees. It uses data the scan already
+pulls, so it costs no extra credits. +EV wins on average but any single bet can lose; it is not an
+arb. Phone alerts for it are off unless `ev_alerts = true`.
+
 Set `[oddsapi] auto_scan = false` to stop timed Odds API scans: credits are then only
 spent when you press **Scan now** on the dashboard, and that scan sends phone alerts for
 its arbs too (same dedup, so an unchanged arb doesn't ping twice).

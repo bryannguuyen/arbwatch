@@ -72,6 +72,10 @@ class OddsSettings:
     # ('all',) = every market at least two bet venues offer for that game.
     extra_markets: tuple[str, ...] = ()
     max_events_per_scan: int = 10
+    # +EV: exchange prices better than the no-vig FanDuel/DraftKings fair price.
+    ev_min: Decimal = Decimal('0.02')  # Expected profit per $1 after fees (2%).
+    ev_min_books: int = 1  # Reference books that must price every outcome.
+    ev_alerts: bool = False  # Phone alerts for +EV bets (needs alerts = true too).
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
     max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
 
@@ -98,7 +102,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues',
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
-             'extra_markets', 'max_events_per_scan'}
+             'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -163,7 +167,10 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
             raise ValueError(f'oddsapi.{name} must be a number from {low} to {high}')
         return value if integer else float(value)
 
-    for flag in ('include_live', 'alerts', 'auto_scan'):
+    ev_min = money(raw.get('ev_min', '0.02'))
+    if not ev_min.is_finite() or not Decimal('0.001') <= ev_min <= 1:
+        raise ValueError('oddsapi.ev_min must be from "0.001" to "1" (0.02 = 2%)')
+    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts'):
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
@@ -174,7 +181,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         number('max_quote_age_seconds', 10, 600),
         raw.get('include_live', False), raw.get('alerts', False), raw.get('auto_scan', True),
         extra_markets=extra, max_events_per_scan=number('max_events_per_scan', 1, 100, integer=True),
-        fees=fees, max_stake=max_stake)
+        fees=fees, max_stake=max_stake, ev_min=ev_min,
+        ev_min_books=number('ev_min_books', 1, 10, integer=True), ev_alerts=raw.get('ev_alerts', False))
     if len(settings.bookmakers) > 10:
         raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
     if settings.cost_per_cycle > settings.max_credits_per_day:
@@ -601,6 +609,11 @@ class OddsTracker:
             if ok and s.alerts:
                 arbs.append(arb)
             fair = arbscan.fair_probabilities(g, s.signal_venues, now, s.max_quote_age_seconds)
+            books = arbscan.signal_books(g, s.signal_venues, now, s.max_quote_age_seconds)
+            evs = (arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min)
+                   if books >= s.ev_min_books else [])
+            if s.alerts and s.ev_alerts:
+                arbs.extend(evs)
             rows.append({
                 'event_id': g.event_id, 'sport': g.sport, 'title': g.title,
                 'commence_at': g.commence_at, 'market': g.label,
@@ -622,9 +635,16 @@ class OddsTracker:
                 'implied_total_after_fees': None if implied is None else str(round(implied, 4)),
                 'arb': None if arb is None else arb.payload(),
                 'alert_eligible': ok and s.alerts, 'blockers': sorted(set(block)),
+                'ev': [{'venue': b.quote.venue, 'outcome': b.quote.outcome, 'odds': str(b.quote.odds),
+                        'after_fees': str(round(b.effective_odds, 4)),
+                        'fair_probability': str(round(b.fair_probability, 4)),
+                        'fair_odds': str(round(1 / b.fair_probability, 3)), 'books': b.books,
+                        'ev': str(round(b.ev, 4)), 'stake': str(b.stake), 'url': b.quote.url,
+                        'limit': None if scan.limit_for(b.quote) is None else str(scan.limit_for(b.quote)),
+                        'age_seconds': round(now - b.quote.observed_at, 1)} for b in evs],
             })
         # Arbs first, then the closest-to-arb clean markets, then blocked ones.
-        rows.sort(key=lambda r: (r['arb'] is None, bool(r['blockers']) and r['arb'] is None,
+        rows.sort(key=lambda r: (r['arb'] is None, not r['ev'], bool(r['blockers']) and r['arb'] is None,
                                  Decimal(r['implied_total_after_fees'] or 9)))
         blockers = {}
         for r in rows:
@@ -637,6 +657,7 @@ class OddsTracker:
             'bet_venues': list(s.bet_venues), 'signal_venues': list(s.signal_venues),
             'events': len(events), 'markets_received': len(found), 'skipped_quotes': skipped,
             'errors': errors, 'arbs_found': sum(r['arb'] is not None for r in rows),
+            'ev_found': sum(len(r['ev']) for r in rows), 'ev_min': str(s.ev_min),
             'alerts_enabled': s.alerts, 'alert_blockers': blockers,
             'budget': self.budget.state,
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,

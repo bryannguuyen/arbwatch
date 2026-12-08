@@ -60,9 +60,33 @@ def odds_message(payload: dict) -> tuple[str, dict]:
     return '\n'.join(lines + links), headers
 
 
+def ev_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    venue = NAMES.get(payload['venue'], payload['venue'])
+    ev = money(payload['ev'])
+    lines = [f"+EV {ev * 100:.1f}% | {payload['title']} | {payload['label']} | starts {start}",
+             f"Bet ${money(payload['stake']):.2f} on {payload['outcome']} at {venue} "
+             f"(odds {money(payload['odds']):.3f}; fair {money(payload['fair_odds']):.3f} from "
+             f"{payload['books']} reference book{'s' if payload['books'] != 1 else ''})",
+             f"Expected profit ${money(payload['expected_profit']):.2f} on average, after fees. "
+             "This is NOT an arb: any single bet can lose.",
+             f"Prices up to {payload['max_age_seconds']:g}s old: recheck in the app first. No orders placed."]
+    headers = {'Title': f'Arbwatch +EV {ev * 100:.1f}% (paper)', 'Priority': 'default'}
+    url = safe_link(payload['venue'], payload.get('url'))
+    if url:
+        headers['Click'] = url
+        headers['Actions'] = json.dumps([{'action': 'view', 'label': f'Open {venue}', 'url': url,
+                                          'clear': False}], ensure_ascii=True)
+        lines.append(f'{venue}: {url}')
+    return '\n'.join(lines), headers
+
+
 def message(payload: dict) -> tuple[str, dict]:
     if payload.get('kind') == 'ODDS_ARB':
         return odds_message(payload)
+    if payload.get('kind') == 'ODDS_EV':
+        return ev_message(payload)
     headers, links = link_headers(payload)
     if payload.get('kind') == 'CONDITIONAL_OPPORTUNITY':
         if payload.get('rechecked_at') is None:
