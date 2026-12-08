@@ -138,6 +138,18 @@ count as arbs.
 price from FanDuel/DraftKings by `ev_min` (default 2%) after fees. It uses data the scan already
 pulls, so it costs no extra credits. +EV wins on average but any single bet can lose; it is not an
 arb. Phone alerts for it are off unless `ev_alerts = true`.
+`ev_reference` picks who sets the fair price. Add a low-vig exchange such as `"novig"` or
+`"prophetx"` to use it as a sharp line; each venue is then priced only against the others.
+
+**Momentum.** Each scan saves the FanDuel/DraftKings fair price and your apps' odds. On the next
+scan (within `momentum_window_minutes`), a market where the sharp books moved `momentum_min`
+(3 points) or more toward a side while one of your apps still shows its old price, and that old
+price is now +EV, shows up under **Momentum**. Free: it reuses the scan's data. Alerts need
+`momentum_alerts = true`.
+
+**Bets & bankroll.** Log bets (or press *Log these bets* on a card), settle them, and record
+deposits and withdrawals per app. The page totals your bankroll, realized profit and ROI by
+type, with a progress bar toward a goal. It is self-reported and stays in your local database.
 
 Set `[oddsapi] auto_scan = false` to stop timed Odds API scans: credits are then only
 spent when you press **Scan now** on the dashboard, and that scan sends phone alerts for

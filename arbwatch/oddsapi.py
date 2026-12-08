@@ -78,12 +78,26 @@ class OddsSettings:
     ev_min: Decimal = Decimal('0.02')  # Expected profit per $1 after fees (2%).
     ev_min_books: int = 1  # Reference books that must price every outcome.
     ev_alerts: bool = False  # Phone alerts for +EV bets (needs alerts = true too).
+    # Which venues set the fair price. () = signal_venues (FanDuel/DraftKings). Low-vig
+    # exchanges like novig/prophetx can be sharp references too; a venue is never
+    # checked against a fair price that includes itself.
+    ev_reference: tuple[str, ...] = ()
+    # Momentum: reference books moved >= momentum_min (probability points) since the
+    # last scan, but a bet venue still shows its old price. Compares scans up to
+    # momentum_window_minutes apart.
+    momentum_min: Decimal = Decimal('0.03')
+    momentum_window_minutes: float = 30
+    momentum_alerts: bool = False
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
     max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
 
     @property
     def bookmakers(self):
         return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues)))
+
+    @property
+    def reference(self):
+        return self.ev_reference or self.signal_venues
 
     @property
     def cost_per_sport(self):
@@ -104,7 +118,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues',
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
-             'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts'}
+             'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
+             'ev_reference', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -172,7 +187,13 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     ev_min = money(raw.get('ev_min', '0.02'))
     if not ev_min.is_finite() or not Decimal('0.001') <= ev_min <= 1:
         raise ValueError('oddsapi.ev_min must be from "0.001" to "1" (0.02 = 2%)')
-    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts'):
+    momentum_min = money(raw.get('momentum_min', '0.03'))
+    if not momentum_min.is_finite() or not Decimal('0.005') <= momentum_min <= Decimal('0.5'):
+        raise ValueError('oddsapi.momentum_min must be from "0.005" to "0.5" (0.03 = 3 points)')
+    reference = keys('ev_reference', (), BOOK_KEY, allow_empty=True)
+    if set(reference) - set(bet) - set(signal):
+        raise ValueError('oddsapi.ev_reference may only list venues in bet_venues or signal_venues')
+    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts'):
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
@@ -184,7 +205,10 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         raw.get('include_live', False), raw.get('alerts', False), raw.get('auto_scan', True),
         extra_markets=extra, max_events_per_scan=number('max_events_per_scan', 1, 100, integer=True),
         fees=fees, max_stake=max_stake, ev_min=ev_min,
-        ev_min_books=number('ev_min_books', 1, 10, integer=True), ev_alerts=raw.get('ev_alerts', False))
+        ev_min_books=number('ev_min_books', 1, 10, integer=True), ev_alerts=raw.get('ev_alerts', False),
+        ev_reference=reference, momentum_min=momentum_min,
+        momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
+        momentum_alerts=raw.get('momentum_alerts', False))
     if len(settings.bookmakers) > 10:
         raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
     if settings.cost_per_cycle > settings.max_credits_per_day:
@@ -624,6 +648,28 @@ class OddsTracker:
                 return True  # Unclear: let the odds call decide.
         return False
 
+    def load_snapshot(self, now):
+        """Last scan's sharp fair prices and bet-venue odds, if recent enough."""
+        try:
+            data = json.loads((self.data_dir / 'oddsapi-prev.json').read_text(encoding='utf-8'))
+            at = float(data['saved_at'])
+            groups = data['groups']
+            if not isinstance(groups, dict):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}, 0.0
+        if not 0 < now - at <= self.settings.momentum_window_minutes * 60:
+            return {}, 0.0
+        return groups, at
+
+    def save_snapshot(self, snapshot, now):
+        if not snapshot:
+            return  # A failed or empty scan keeps the last good one.
+        try:
+            write_status(self.data_dir / 'oddsapi-prev.json', {'saved_at': now, 'groups': snapshot})
+        except (OSError, ValueError):
+            pass  # Momentum is best effort; never break a scan over it.
+
     def evaluate(self, events, errors, now):
         s = self.settings
         try:
@@ -633,6 +679,8 @@ class OddsTracker:
             errors['parse'] = type(exc).__name__
         scan = s.scan_settings()
         arbs, rows = [], []
+        previous, prev_at = self.load_snapshot(now)
+        snapshot = {}
         for g in found:
             best = arbscan.best_quotes(g, scan, now)
             implied = (sum((1 / e for _, e in best.values()), Decimal(0))
@@ -646,12 +694,43 @@ class OddsTracker:
                 block.append('oddsapi_alerts_disabled')
             if ok and s.alerts:
                 arbs.append(arb)
-            fair = arbscan.fair_probabilities(g, s.signal_venues, now, s.max_quote_age_seconds)
-            books = arbscan.signal_books(g, s.signal_venues, now, s.max_quote_age_seconds)
-            evs = (arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min)
-                   if books >= s.ev_min_books else [])
+            ref, age = s.reference, s.max_quote_age_seconds
+            fair = arbscan.fair_probabilities(g, ref, now, age)
+            books = arbscan.signal_books(g, ref, now, age)
+            evs = []
+            if set(ref) & set(s.bet_venues):
+                # A bet venue in the reference: price it against the others only.
+                for venue in s.bet_venues:
+                    others = tuple(r for r in ref if r != venue)
+                    n = arbscan.signal_books(g, others, now, age)
+                    if others and n >= s.ev_min_books:
+                        evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age), n,
+                                               self.limits.max_cost, now, s.ev_min, (venue,), others)
+                evs.sort(key=lambda b: b.ev, reverse=True)
+            elif books >= s.ev_min_books:
+                evs = arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min,
+                                      reference=ref)
             if s.alerts and s.ev_alerts:
                 arbs.extend(evs)
+            # Momentum: sharp (signal) books only, compared with the last scan.
+            gid = arbscan.group_id(g)
+            sharp = arbscan.fair_probabilities(g, s.signal_venues, now, age)
+            before = previous.get(gid)
+            moms = []
+            if before and sharp:
+                try:
+                    moms = arbscan.find_momentum(
+                        g, scan, sharp, {o: Decimal(v) for o, v in before['fair'].items()},
+                        {tuple(k.split('|', 1)): Decimal(v) for k, v in before['odds'].items()},
+                        prev_at, self.limits.max_cost, now, s.momentum_min, Decimal('0.001'))
+                except (ArithmeticError, ValueError, KeyError, TypeError, AttributeError):
+                    moms = []  # A damaged snapshot only skips momentum for this market.
+            if s.alerts and s.momentum_alerts:
+                arbs.extend(moms)
+            if sharp:
+                snapshot[gid] = {'fair': {o: str(p) for o, p in sharp.items()},
+                                 'odds': {q.venue + '|' + q.outcome: str(q.odds) for q in g.quotes
+                                          if q.venue in s.bet_venues}}
             rows.append({
                 'event_id': g.event_id, 'sport': g.sport, 'title': g.title,
                 'commence_at': g.commence_at, 'market': g.label,
@@ -679,8 +758,17 @@ class OddsTracker:
                         'fair_odds': str(round(1 / b.fair_probability, 3)), 'books': b.books,
                         'ev': str(round(b.ev, 4)), 'stake': str(b.stake), 'url': b.quote.url,
                         'limit': None if scan.limit_for(b.quote) is None else str(scan.limit_for(b.quote)),
+                        'reference': list(b.reference),
                         'age_seconds': round(now - b.quote.observed_at, 1)} for b in evs],
+                'momentum': [{'venue': m.quote.venue, 'outcome': m.quote.outcome, 'odds': str(m.quote.odds),
+                              'after_fees': str(round(m.effective_odds, 4)),
+                              'fair_before': str(round(m.fair_before, 4)), 'fair_now': str(round(m.fair_now, 4)),
+                              'fair_odds': str(round(1 / m.fair_now, 3)), 'move': str(round(m.move, 4)),
+                              'ev': str(round(m.ev, 4)), 'stake': str(m.stake), 'url': m.quote.url,
+                              'minutes_since_last_scan': round((now - prev_at) / 60, 1),
+                              'age_seconds': round(now - m.quote.observed_at, 1)} for m in moms],
             })
+        self.save_snapshot(snapshot, now)
         # Arbs first, then the closest-to-arb clean markets, then blocked ones.
         rows.sort(key=lambda r: (r['arb'] is None, not r['ev'], bool(r['blockers']) and r['arb'] is None,
                                  Decimal(r['implied_total_after_fees'] or 9)))
@@ -696,6 +784,9 @@ class OddsTracker:
             'events': len(events), 'markets_received': len(found), 'skipped_quotes': skipped,
             'errors': errors, 'arbs_found': sum(r['arb'] is not None for r in rows),
             'ev_found': sum(len(r['ev']) for r in rows), 'ev_min': str(s.ev_min),
+            'ev_reference': list(s.reference),
+            'momentum_found': sum(len(r['momentum']) for r in rows),
+            'momentum_min': str(s.momentum_min), 'previous_scan_at': prev_at or None,
             'alerts_enabled': s.alerts, 'alert_blockers': blockers,
             'budget': self.budget.state,
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,

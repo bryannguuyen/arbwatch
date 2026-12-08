@@ -191,6 +191,7 @@ class EvBet:
     books: int  # Signal books behind the fair price.
     stake: Decimal
     max_quote_age_seconds: float
+    reference: tuple = ()  # Venues behind the fair price.
 
     @property
     def ev(self):
@@ -216,6 +217,7 @@ class EvBet:
             'effective_odds': str(round(self.effective_odds, 6)),
             'fair_probability': str(round(self.fair_probability, 6)),
             'fair_odds': str(round(1 / self.fair_probability, 4)), 'books': self.books,
+            'reference': list(self.reference),
             'ev': str(round(self.ev, 6)), 'stake': str(self.stake),
             'expected_profit': str(self.profit),
             'bet_limit': None if q.bet_limit is None else str(q.bet_limit), 'url': q.url,
@@ -226,13 +228,16 @@ class EvBet:
 
 
 def find_ev(group: MarketGroup, settings: Settings, fair: dict | None, books: int, max_cost: Decimal,
-            now: float, min_ev: Decimal) -> list[EvBet]:
-    """Bet-venue prices whose fee-adjusted odds beat the fair price by min_ev."""
+            now: float, min_ev: Decimal, venues=None, reference=()) -> list[EvBet]:
+    """Bet-venue prices whose fee-adjusted odds beat the fair price by min_ev.
+    venues limits which bet venues are checked; a venue is never in its own reference."""
     if not fair or books < 1 or blockers(group, settings, now):
         return []
     in_play = now >= group.commence_at
     found = []
     for q in group.quotes:
+        if (venues is not None and q.venue not in venues) or q.venue in reference:
+            continue
         p = fair.get(q.outcome)
         if p is None or p <= 0 or not usable(q, settings, now):
             continue
@@ -245,8 +250,94 @@ def find_ev(group: MarketGroup, settings: Settings, fair: dict | None, books: in
             stake = min(stake, limit)
         stake = stake.quantize(CENT, ROUND_FLOOR)
         if stake > 0:
-            found.append(EvBet(group, q, e, p, books, stake, settings.max_quote_age_seconds))
+            found.append(EvBet(group, q, e, p, books, stake, settings.max_quote_age_seconds,
+                               tuple(reference)))
     return sorted(found, key=lambda b: b.ev, reverse=True)
+
+
+def group_id(group: MarketGroup) -> str:
+    """Stable id of one market (game + market + line) across scans."""
+    return hashlib.sha256(json.dumps([group.event_id, group.market, group.line]).encode()).hexdigest()[:24]
+
+
+@dataclass(frozen=True)
+class MomentumBet:
+    """The reference books moved toward an outcome since the last scan, but a bet
+    venue still shows the same price it had before. Bet the stale price before it
+    catches up. Like +EV, this is NOT risk-free."""
+    group: MarketGroup
+    quote: Quote
+    effective_odds: Decimal
+    fair_before: Decimal
+    fair_now: Decimal
+    stake: Decimal
+    previous_scan_at: float
+    max_quote_age_seconds: float
+
+    @property
+    def move(self):
+        return self.fair_now - self.fair_before
+
+    @property
+    def ev(self):
+        return self.fair_now * self.effective_odds - 1
+
+    @property
+    def profit(self):
+        return (self.stake * self.ev).quantize(CENT)
+
+    @property
+    def key(self):
+        g, q = self.group, self.quote
+        identity = ['momentum', g.event_id, g.market, g.line, q.outcome, q.venue, str(q.odds)]
+        return 'odds:mom:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+    def payload(self):
+        g, q = self.group, self.quote
+        return {
+            'kind': 'ODDS_MOMENTUM', 'source': 'the_odds_api', 'event_id': g.event_id, 'sport': g.sport,
+            'title': g.title, 'commence_at': g.commence_at, 'market': g.market, 'line': g.line,
+            'label': g.label, 'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
+            'effective_odds': str(round(self.effective_odds, 6)),
+            'fair_before': str(round(self.fair_before, 6)), 'fair_now': str(round(self.fair_now, 6)),
+            'fair_odds': str(round(1 / self.fair_now, 4)), 'move': str(round(self.move, 6)),
+            'ev': str(round(self.ev, 6)), 'stake': str(self.stake), 'expected_profit': str(self.profit),
+            'previous_scan_at': self.previous_scan_at,
+            'bet_limit': None if q.bet_limit is None else str(q.bet_limit), 'url': q.url,
+            'leg_observed_at': [q.observed_at], 'max_age_seconds': self.max_quote_age_seconds,
+            'assumption': ('Reference books moved since the last scan and this price did not; '
+                           'positive expected value, NOT a guaranteed profit. No orders placed'),
+        }
+
+
+def find_momentum(group: MarketGroup, settings: Settings, fair_now: dict | None, fair_before: dict | None,
+                  prev_odds: dict, previous_scan_at: float, max_cost: Decimal, now: float,
+                  min_move: Decimal, min_ev: Decimal) -> list[MomentumBet]:
+    """Stale bet-venue prices after the reference books moved by min_move or more.
+
+    prev_odds maps (venue, outcome) to the odds that venue showed at the last scan."""
+    if not fair_now or not fair_before or blockers(group, settings, now):
+        return []
+    in_play = now >= group.commence_at
+    found = []
+    for q in group.quotes:
+        before, current = fair_before.get(q.outcome), fair_now.get(q.outcome)
+        if before is None or current is None or current <= 0 or current - before < min_move:
+            continue
+        if prev_odds.get((q.venue, q.outcome)) != q.odds or not usable(q, settings, now):
+            continue  # The venue already moved (or is new): nothing stale to take.
+        e = settings.fees[q.venue].effective_odds(q.odds, in_play)
+        if current * e - 1 < min_ev:
+            continue
+        stake = max_cost
+        limit = settings.limit_for(q)
+        if limit is not None:
+            stake = min(stake, limit)
+        stake = stake.quantize(CENT, ROUND_FLOOR)
+        if stake > 0:
+            found.append(MomentumBet(group, q, e, before, current, stake, previous_scan_at,
+                                     settings.max_quote_age_seconds))
+    return sorted(found, key=lambda b: b.move, reverse=True)
 
 
 def signal_books(group: MarketGroup, venues, now: float, max_age: float) -> int:

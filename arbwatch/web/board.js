@@ -82,6 +82,7 @@ function bucket(all) {
   return {
     arbs: timed.filter(g => g.arb).sort((a, b) => (b.calc?.roi ?? 0) - (a.calc?.roi ?? 0)),
     ev: timed.filter(g => g.ev?.length).sort((a, b) => Number(b.ev[0].ev) - Number(a.ev[0].ev)),
+    mom: timed.filter(g => g.momentum?.length).sort((a, b) => Number(b.momentum[0].move) - Number(a.momentum[0].move)),
     near: timed.filter(g => !g.arb && g.calc && g.calc.legs.length > 1 && new Set(g.calc.legs.map(l => l.venue)).size > 1).sort((a, b) => b.calc.roi - a.calc.roi),
     all: timed.slice().sort((a, b) => a.commence_at - b.commence_at),
   };
@@ -101,7 +102,19 @@ function card(g, kind) {
 }
 // +EV: one bet priced better than the no-vig fair price. Not an arb: it can lose.
 // Your stake, capped by the venue's bet limit when there is one.
+const refNames = r => (r?.length ? r : ['fanduel', 'draftkings']).map(v => venue(v).name).join('/');
 const evStake = b => Math.min(stakeTotal(), b.limit != null ? Number(b.limit) : Infinity);
+function momCard(g) {
+  const top = g.momentum[0], stake = evStake(top);
+  const legs = g.momentum.slice(0, 3).map(m => {
+    const href = safeURL(m.url, m.venue);
+    return `<div class="leg"><span class="out" title="${esc(m.outcome)}">${esc(short(m.outcome))}</span><span class="amt">${(Number(m.move) * 100).toFixed(1)} pts</span>${chip(m.venue)}<span class="odds">${esc(odds(m.odds))} <small class="muted">fair now ${esc(odds(m.fair_odds))}</small></span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`;
+  }).join('');
+  return `<article class="card ${state.sel === g.id ? 'sel' : ''} ev-card" data-id="${esc(g.id)}" tabindex="0" aria-label="${esc(g.title)} ${esc(g.market)}">
+   <div class="roi pos"><b>${pct(Number(top.ev))}</b><small>+${(Number(top.move) * 100).toFixed(1)} pt move</small></div>
+   <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b> · ${esc(venue(top.venue).name)} hasn’t moved (${esc(top.minutes_since_last_scan)} min)</small></div>
+   <div class="legs">${legs}<button class="log-btn" data-log-mom="${esc(g.id)}">Log this bet</button></div></article>`;
+}
 function evCard(g) {
   const top = g.ev[0], stake = evStake(top);
   const legs = g.ev.slice(0, 3).map(b => {
@@ -138,21 +151,23 @@ function renderList() {
   if (!d) return;
   const all = rows(), b = bucket(all), list = b[state.view] || [];
   $('#n-pre').textContent = all.filter(g => !g.live).length; $('#n-live').textContent = all.filter(g => g.live).length;
-  $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
-  $('#title').textContent = {arbs: 'Arbitrage', ev: '+EV bets', near: 'Near misses', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
+  $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-mom').textContent = b.mom.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
+  $('#title').textContent = {arbs: 'Arbitrage', ev: '+EV bets', mom: 'Momentum', near: 'Near misses', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
   document.body.classList.toggle('status-view', ['status', 'bets'].includes(state.view));
   if (state.view === 'status') { el.innerHTML = statusView(); renderDetail(null); return; }
-  if (state.view === 'bets') { el.innerHTML = betsView(); renderDetail(null); return; }
+  if (state.view === 'bets') { el.innerHTML = betsView(); el.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; }); renderDetail(null); return; }
   if (!d.report?.groups) { el.innerHTML = empty('No scan yet', 'Start arbwatch with “python -m arbwatch run”. The board fills in after the first Odds API scan.'); renderDetail(null); return; }
   if (!list.length) {
     const best = b.near[0];
     el.innerHTML = state.view === 'arbs'
       ? empty('No arbs in the last scan', (best ? `Closest was ${best.title} (${best.market}) at ${pct(best.calc.roi)}. ` : '') + 'Arbs are rare and short-lived. Near misses shows what came close.', best ? 'near' : null)
+      : state.view === 'mom'
+      ? empty('No momentum plays yet', d.report?.previous_scan_at ? `Nothing where FanDuel/DraftKings moved ${(Number(d.report?.momentum_min ?? 0.03) * 100).toFixed(0)}+ points since your last scan while one of your apps kept its old price.` : 'Momentum compares two scans. Press Scan now, wait a few minutes, then press it again (within 30 minutes).')
       : state.view === 'ev'
       ? empty('No +EV bets in the last scan', `None of your apps beat the FanDuel/DraftKings fair price by ${pct(Number(d.report?.ev_min ?? 0.02), false)} or more after fees. Markets need a reference price from FanDuel or DraftKings to count.`)
       : empty('Nothing here', state.q ? 'No markets match your search.' : state.when === 'live' ? 'No in-play games in the last scan.' : 'No markets in this list for the last scan.');
   } else {
-    el.innerHTML = list.slice(0, 150).map(g => state.view === 'ev' ? evCard(g) : card(g, g.arb ? 'arb' : 'near')).join('');
+    el.innerHTML = list.slice(0, 150).map(g => state.view === 'ev' ? evCard(g) : state.view === 'mom' ? momCard(g) : card(g, g.arb ? 'arb' : 'near')).join('');
   }
   if (!list.some(g => g.id === state.sel)) state.sel = list[0]?.id || null;
   renderDetail(list.find(g => g.id === state.sel) || null);
@@ -190,7 +205,8 @@ function renderDetail(g) {
    <div class="d-head"><div class="roi big ${c && c.roi > 0 ? 'pos' : 'warm'}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) + ' on ' + money(c.total) : ''}</small></div>
    <div class="d-ev"><small>${esc(when(g.commence_at))}</small><span>${esc(g.title)}</span><small>${esc(sportName(g.sport))} · ${esc(cap(g.market))}</small></div></div>
    ${c ? `<div class="legs d">${c.legs.map(l => { const href = safeURL(l.url, l.venue); return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
-   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from FanDuel/DraftKings, after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
+   ${g.momentum?.length ? `<h3>Momentum</h3><p class="note">FanDuel/DraftKings moved toward this side since your last scan, but these prices stayed the same. Bet before they catch up; any single bet can lose.</p><div class="legs d">${g.momentum.map(m => { const href = safeURL(m.url, m.venue); return `<div class="leg"><span class="out" title="${esc(m.outcome)}">${esc(short(m.outcome))}</span><span class="amt" title="Fair chance: was ${(Number(m.fair_before) * 100).toFixed(1)}%, now ${(Number(m.fair_now) * 100).toFixed(1)}%">+${(Number(m.move) * 100).toFixed(1)} pts</span>${chip(m.venue)}<span class="odds">${esc(odds(m.odds))} · ${pct(Number(m.ev))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
+   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))}, after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    <h3>Outcomes</h3>${payouts}
    <h3>Odds by venue</h3>${table}
    <p class="note">Profit is after estimated venue fees and assumes both sides fill at these prices. Prices move fast, so check both sites before you bet. FanDuel and DraftKings are reference only (not legal to bet in California).</p>`;
@@ -212,7 +228,8 @@ function statusView() {
    <section class="panel"><h3>Last scan</h3><dl>
     <dt>Tracker</dt><dd>${esc(d.tracker?.state || 'not running')}${d.tracker?.heartbeat_age_seconds != null ? ' · heartbeat ' + esc(ago(d.tracker.heartbeat_age_seconds)) : ''}</dd>
     <dt>Sports</dt><dd>${esc((s.sports || r.sports || []).map(sportName).join(', ') || '—')}${r.sports_without_games?.length ? ` <span class="muted">(no games: ${esc(r.sports_without_games.map(sportName).join(', '))})</span>` : ''}</dd>
-    <dt>Games / markets</dt><dd>${esc(r.events ?? 0)} games · ${esc(r.markets_received ?? 0)} markets · ${esc(r.arbs_found ?? 0)} arbs</dd>
+    <dt>Games / markets</dt><dd>${esc(r.events ?? 0)} games · ${esc(r.markets_received ?? 0)} markets · ${esc(r.arbs_found ?? 0)} arbs · ${esc(r.ev_found ?? 0)} +EV · ${esc(r.momentum_found ?? 0)} momentum</dd>
+    <dt>+EV fair price from</dt><dd>${esc(refNames(r.ev_reference))}</dd>
     <dt>Bet venues</dt><dd>${(s.bet_venues || []).map(v => chip(v) + ' ' + esc(venue(v).name)).join(' &nbsp;')}</dd>
     <dt>Reference</dt><dd>${(s.signal_venues || []).map(v => esc(venue(v).name)).join(', ') || 'none'}</dd>
     <dt>Phone alerts</dt><dd>${s.alerts ? 'On' : 'Off (set alerts = true under [oddsapi])'}</dd>
@@ -332,7 +349,7 @@ function betsView() {
     ${tile('Bankroll', money(bank), 'Cash in apps + money in open bets')}
     ${tile('Realized profit', money(pnl, true), s.roi == null ? 'No settled bets yet' : `ROI ${pct(Number(s.roi))} on settled bets`, pnl >= 0 ? 'pos' : 'neg')}
     ${tile('In open bets', money(Number(s.open_stake)), 'Not settled yet')}
-    <div class="tile"><small>Goal</small><b>${Math.round(frac * 100)}%</b><div class="goal"><i style="width:${(frac * 100).toFixed(1)}%"></i></div><span>${money(bank)} of <button class="mini" id="set-goal">${money(g)}</button></span></div>
+    <div class="tile"><small>Goal</small><b>${Math.round(frac * 100)}%</b><div class="goal"><i data-w="${(frac * 100).toFixed(1)}"></i></div><span>${money(bank)} of <button class="mini" id="set-goal">${money(g)}</button></span></div>
    </div>
    <div class="bets-grid">
     <section class="panel"><h3>Log a bet</h3>${betForm}</section>
@@ -346,18 +363,18 @@ function betsView() {
    <p class="note">${esc(s.note)} Stored only on this Mac.</p>
   </div>`;
 }
-function prefill(id, isArb) {
+function prefill(id, mode) {
   const g = rows().find(r => r.id === id);
   if (!g) return;
   const group = 'arb-' + Date.now().toString(36);
-  if (isArb && g.calc) {
+  if (mode === 'arb' && g.calc) {
     const [first, ...rest] = g.calc.legs;
     state.prefill = {event: g.title, market: g.market, pick: first.outcome, venue: BET_VENUES.includes(first.venue) ? first.venue : 'other', kind: 'arb', odds: Number(first.odds).toFixed(3), stake: first.stake.toFixed(2), group,
       more: 'Other legs: ' + rest.map(l => `${l.outcome} at ${venue(l.venue).name}, odds ${Number(l.odds).toFixed(3)}, stake ${money(l.stake)}`).join('; ') + '. Save this leg, then the form refills with the next one.'};
     state.pendingLegs = rest.map(l => ({event: g.title, market: g.market, pick: l.outcome, venue: BET_VENUES.includes(l.venue) ? l.venue : 'other', kind: 'arb', odds: Number(l.odds).toFixed(3), stake: l.stake.toFixed(2), group}));
-  } else if (g.ev?.length) {
-    const b = g.ev[0];
-    state.prefill = {event: g.title, market: g.market, pick: b.outcome, venue: BET_VENUES.includes(b.venue) ? b.venue : 'other', kind: 'ev', odds: Number(b.odds).toFixed(3), stake: evStake(b).toFixed(2)};
+  } else if ((mode === 'momentum' ? g.momentum : g.ev)?.length) {
+    const b = (mode === 'momentum' ? g.momentum : g.ev)[0];
+    state.prefill = {event: g.title, market: g.market, pick: b.outcome, venue: BET_VENUES.includes(b.venue) ? b.venue : 'other', kind: mode, odds: Number(b.odds).toFixed(3), stake: evStake(b).toFixed(2)};
     state.pendingLegs = [];
   }
   $('.nav[data-view="bets"]').click();
@@ -393,7 +410,7 @@ document.addEventListener('click', e => {
 
 // ---------- events ----------
 function setView(v) {
-  if (!['arbs', 'ev', 'near', 'all', 'bets', 'status'].includes(v)) v = 'arbs';
+  if (!['arbs', 'ev', 'mom', 'near', 'all', 'bets', 'status'].includes(v)) v = 'arbs';
   state.view = v;
   if (v === 'bets') loadBets();
   document.querySelectorAll('.nav').forEach(n => n.classList.toggle('on', n.dataset.view === v));
@@ -413,8 +430,10 @@ document.addEventListener('click', e => {
   if (t.closest('#menu')) return document.body.classList.toggle('menu-open');
   if (t.closest('#refresh')) return load();
   if (t.closest('#scan')) return scanNow();
-  const logArb = t.closest('[data-log-arb]'), logEv = t.closest('[data-log-ev]');
-  if (logArb || logEv) return prefill((logArb || logEv).dataset.logArb || logEv?.dataset.logEv, !!logArb);
+  const logArb = t.closest('[data-log-arb]'), logEv = t.closest('[data-log-ev]'), logMom = t.closest('[data-log-mom]');
+  if (logArb) return prefill(logArb.dataset.logArb, 'arb');
+  if (logEv) return prefill(logEv.dataset.logEv, 'ev');
+  if (logMom) return prefill(logMom.dataset.logMom, 'momentum');
   const settle = t.closest('[data-settle]');
   if (settle) return settleBet(Number(settle.dataset.id), settle.dataset.settle);
   const rm = t.closest('[data-rm-tx]');

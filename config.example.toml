@@ -36,6 +36,10 @@ max_events_per_scan = 10 # Earliest games first. Raise max_credits_per_day to ma
 ev_min = "0.02" # +EV bets: show exchange prices at least 2% better than the no-vig FanDuel/DraftKings fair price, after fees.
 ev_min_books = 1 # Reference books (FanDuel, DraftKings) that must price both sides. 2 = stricter.
 ev_alerts = false # true: phone alerts for +EV bets too (needs alerts = true). +EV is NOT risk-free.
+# ev_reference = ["novig", "fanduel", "draftkings"] # Who sets the +EV fair price (default: signal_venues). Low-vig exchanges like novig/prophetx can be sharp references; a venue is never checked against itself.
+momentum_min = "0.03" # Momentum: FanDuel/DraftKings fair chance moved 3+ points since your last scan while an app kept its old price.
+momentum_window_minutes = 30 # Only compare with a scan this recent. Press Scan now twice, a few minutes apart.
+momentum_alerts = false # true: phone alerts for momentum plays (needs alerts = true). NOT risk-free.
 # [oddsapi.max_stake] # Optional: your own per-venue stake ceiling in dollars (e.g. a ProphetX or
 # Novig account limit). Arbs shrink to fit and the alert says which limit capped them.
 # prophetx = "250"

@@ -82,7 +82,31 @@ def ev_message(payload: dict) -> tuple[str, dict]:
     return '\n'.join(lines), headers
 
 
+def momentum_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    venue = NAMES.get(payload['venue'], payload['venue'])
+    move, ev = money(payload['move']), money(payload['ev'])
+    lines = [f"Momentum | {payload['title']} | {payload['label']} | starts {start}",
+             f"FanDuel/DraftKings moved {move * 100:.1f} pts toward {payload['outcome']} "
+             f"({money(payload['fair_before']) * 100:.1f}% -> {money(payload['fair_now']) * 100:.1f}%), "
+             f"but {venue} still shows {money(payload['odds']):.3f}",
+             f"Bet ${money(payload['stake']):.2f} on {payload['outcome']} at {venue}: "
+             f"+{ev * 100:.1f}% expected after fees. NOT an arb: any single bet can lose.",
+             f"Prices up to {payload['max_age_seconds']:g}s old: recheck in the app first. No orders placed."]
+    headers = {'Title': f'Arbwatch momentum +{ev * 100:.1f}% (paper)', 'Priority': 'default'}
+    url = safe_link(payload['venue'], payload.get('url'))
+    if url:
+        headers['Click'] = url
+        headers['Actions'] = json.dumps([{'action': 'view', 'label': f'Open {venue}', 'url': url,
+                                          'clear': False}], ensure_ascii=True)
+        lines.append(f'{venue}: {url}')
+    return '\n'.join(lines), headers
+
+
 def message(payload: dict) -> tuple[str, dict]:
+    if payload.get('kind') == 'ODDS_MOMENTUM':
+        return momentum_message(payload)
     if payload.get('kind') == 'ODDS_ARB':
         return odds_message(payload)
     if payload.get('kind') == 'ODDS_EV':
