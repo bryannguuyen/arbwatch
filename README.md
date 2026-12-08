@@ -96,6 +96,27 @@ The latest report is `data/live.json`; bounded latest raw responses and metadata
 are in `data/live-raw.json`. Neither file is committed. See
 [live tracking details](docs/live-tracking.md) for scope and verification.
 
+## All sports via The Odds API (opt-in)
+
+`source = "oddsapi"` scans every sport through [The Odds API](https://the-odds-api.com)
+and finds arbs across any number of venues: 2-way and 3-way moneylines, spreads and
+totals. Bet legs are limited to Kalshi, Polymarket US, Novig and ProphetX. FanDuel and
+DraftKings odds are fetched as **signals only** and are never a bet leg. Still paper only:
+nothing is ever bet. It needs a key from the-odds-api.com (the free plan works).
+
+```toml
+source = "oddsapi"
+poll_seconds = 5
+
+[oddsapi]
+api_key = "YOUR_KEY" # Stays in config.toml, which is never committed.
+```
+
+Then `python -m arbwatch odds-sports` (free, checks the key) and
+`python -m arbwatch run --once`. `markets` shows the latest scan, closest-to-arb first.
+Alerts stay off until `alerts = true`. See [The Odds API feed](docs/oddsapi.md) for the
+credit budget, fee estimates and what can go wrong.
+
 ## Local dashboard
 
 Open **http://127.0.0.1:8765** on the Mac running Arbwatch. The dashboard provides
