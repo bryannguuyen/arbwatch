@@ -67,6 +67,7 @@ class OddsSettings:
     max_quote_age_seconds: float = 60
     include_live: bool = False
     alerts: bool = False
+    auto_scan: bool = True  # False: only the dashboard's Scan now spends credits.
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
     max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
 
@@ -92,7 +93,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         raise ValueError('oddsapi must be a TOML table')
     known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues',
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
-             'max_quote_age_seconds', 'include_live', 'alerts', 'fees', 'max_stake'}
+             'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -150,8 +151,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
             raise ValueError(f'oddsapi.{name} must be a number from {low} to {high}')
         return value if integer else float(value)
 
-    for flag in ('include_live', 'alerts'):
-        if type(raw.get(flag, False)) is not bool:
+    for flag in ('include_live', 'alerts', 'auto_scan'):
+        if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
         key, sports, markets, bet, signal,
@@ -159,7 +160,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         number('max_credits_per_day', 1, 100_000, integer=True),
         number('min_credits_left', 0, 1_000_000, integer=True),
         number('max_quote_age_seconds', 10, 600),
-        raw.get('include_live', False), raw.get('alerts', False), fees, max_stake)
+        raw.get('include_live', False), raw.get('alerts', False), raw.get('auto_scan', True),
+        fees, max_stake)
     if len(settings.bookmakers) > 10:
         raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
     if settings.cost_per_cycle > settings.max_credits_per_day:
@@ -385,6 +387,13 @@ class OddsTracker:
         """Scan if the budget allows; returns alert-ready arbs (empty when waiting).
         manual=True is the dashboard's Scan now: it skips the scheduled spacing only."""
         self.fresh = False
+        if not manual and not self.settings.auto_scan:
+            # Scan now only: the tracker never spends credits on its own.
+            self.report = {**self.report, 'waiting': 'scan_now_only', 'next_call_at': None}
+            path = self.data_dir / 'oddsapi.json'
+            if self.report['state'] == 'idle' and not path.exists():
+                write_status(path, self.report)
+            return []
         cost = self.settings.cost_per_cycle
         reason = self.budget.wait_reason(cost, manual)
         if reason and manual:
@@ -514,7 +523,8 @@ class OddsTracker:
             'events': len(events), 'markets_received': len(found), 'skipped_quotes': skipped,
             'errors': errors, 'arbs_found': sum(r['arb'] is not None for r in rows),
             'alerts_enabled': s.alerts, 'alert_blockers': blockers,
-            'budget': self.budget.state, 'next_call_at': self.budget.next_call_at(),
+            'budget': self.budget.state,
+            'next_call_at': self.budget.next_call_at() if s.auto_scan else None,
             'live_execution': False, 'groups': rows[:200],
         }
         write_status(self.data_dir / 'oddsapi.json', self.report)

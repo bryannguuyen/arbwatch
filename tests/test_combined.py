@@ -122,6 +122,50 @@ class ConcurrentScans(unittest.TestCase):
             self.assertEqual(other.client.calls, [])
 
 
+class ScanNowOnly(unittest.TestCase):
+    def test_tracker_never_scans_on_its_own(self):
+        from arbwatch.engine import Limits
+        from arbwatch.oddsapi import OddsTracker
+        with tempfile.TemporaryDirectory() as d:
+            settings = OddsSettings(api_key=KEY, sports=('upcoming',), auto_scan=False, alerts=True)
+            client = FakeClient(events())
+            t = OddsTracker(settings, Limits(min_profit=Decimal('0.5')), Path(d), client, clock=lambda: NOW)
+            self.assertEqual(t.poll(), [])
+            self.assertEqual(client.calls, [])
+            self.assertEqual(t.report['waiting'], 'scan_now_only')
+            self.assertEqual(len(t.poll(manual=True)), 1)
+            self.assertIsNone(t.report['next_call_at'])
+        self.assertFalse(load_settings({'api_key': KEY, 'auto_scan': False}, required=True).auto_scan)
+        with self.assertRaises(ValueError):
+            load_settings({'api_key': KEY, 'auto_scan': 'no'}, required=True)
+
+    def test_scan_now_alerts_phone_once(self):
+        from arbwatch.dashboard import Application
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {}, clear=True):
+            path = Path(d) / 'config.toml'
+            path.write_text('source = "all"\nrole = "primary"\npoll_seconds = 5\n'
+                            '[notifications]\nntfy_url = "https://ntfy.sh/test-topic"\nauth_mode = "anonymous"\n'
+                            f'[oddsapi]\napi_key = "{KEY}"\nsports = ["upcoming"]\nalerts = true\n'
+                            'auto_scan = false\nmax_quote_age_seconds = 600\n')
+            cfg = load(path)
+            cfg.data_dir.mkdir(parents=True, exist_ok=True)
+            Store(cfg.data_dir / 'arbwatch.db').close()
+            app = Application(cfg)
+            sent = []
+            with mock.patch('arbwatch.oddsapi.Client', return_value=FakeClient(events())), \
+                    mock.patch('arbwatch.notify.send', lambda url, env, payload, auth_mode: sent.append(payload)), \
+                    mock.patch('arbwatch.oddsapi.time.time', return_value=NOW):
+                first = app.scan_now()
+                self.assertEqual(first['alerts_sent'], 1)
+                self.assertEqual(sent[0]['kind'], 'ODDS_ARB')
+            with mock.patch('arbwatch.oddsapi.Client', return_value=FakeClient(events())), \
+                    mock.patch('arbwatch.notify.send', lambda url, env, payload, auth_mode: sent.append(payload)), \
+                    mock.patch('arbwatch.oddsapi.time.time', return_value=NOW + 120):
+                # Same arb a couple of minutes later: no repeat ping.
+                self.assertEqual(app.scan_now()['alerts_sent'], 0)
+            self.assertEqual(len(sent), 1)
+
+
 class RunAll(unittest.TestCase):
     def test_run_once_alerts_odds_arb_alongside_direct_feed(self):
         from contextlib import redirect_stdout

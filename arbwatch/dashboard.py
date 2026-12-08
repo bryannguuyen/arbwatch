@@ -87,7 +87,7 @@ class Application:
         if o is not None:
             settings.update({'sports': list(o.sports), 'markets': list(o.markets),
                              'bet_venues': list(o.bet_venues), 'signal_venues': list(o.signal_venues),
-                             'include_live': o.include_live, 'alerts': o.alerts,
+                             'include_live': o.include_live, 'alerts': o.alerts, 'auto_scan': o.auto_scan,
                              'credits_per_scan': o.cost_per_cycle,
                              'minutes_between_scans': o.min_minutes_between_calls,
                              'max_credits_per_day': o.max_credits_per_day,
@@ -102,7 +102,8 @@ class Application:
                 'settings': settings}
 
     def scan_now(self, tracker_factory=None):
-        """One Odds API scan on request. Spends credits; never alerts or bets."""
+        """One Odds API scan on request. Spends credits and sends phone alerts for
+        arbs (when [oddsapi] alerts = true); never bets."""
         o = getattr(self.cfg, 'oddsapi', None)
         if self.cfg.source not in ('oddsapi', 'all') or o is None or not o.api_key:
             return {'ok': False, 'reason': 'Scan now needs source = "oddsapi" or "all" and an API key in config.toml'}
@@ -112,7 +113,7 @@ class Application:
             from .oddsapi import OddsApiError, OddsTracker
             tracker = (tracker_factory or OddsTracker)(o, self.cfg.limits, self.cfg.data_dir)
             try:
-                tracker.poll(manual=True)
+                arbs = tracker.poll(manual=True) or []
             except OddsApiError as exc:
                 return {'ok': False, 'reason': str(exc)}
             reasons = {'scanned_under_a_minute_ago': 'You scanned less than a minute ago',
@@ -123,9 +124,35 @@ class Application:
                 return {'ok': False, 'reason': reasons.get(why, why or 'Scan skipped')}
             r = tracker.report
             return {'ok': True, 'arbs_found': r.get('arbs_found', 0), 'markets': r.get('markets_received', 0),
+                    'alerts_sent': self.alert(arbs),
                     'errors': r.get('errors', {}), 'credits_left': (r.get('budget') or {}).get('remaining')}
         finally:
             self.scan_lock.release()
+
+    def alert(self, arbs, sender=None):
+        """Send Scan now arbs to ntfy, with the tracker's dedup and freshness checks."""
+        if not arbs or self.cfg.role != 'primary' or not self.cfg.ntfy_url:
+            return 0
+        from .notify import send
+        from .store import Store
+        sender = sender or send
+        store, sent = Store(self.path), 0
+        try:
+            for row_id, payload in store.record(arbs, time.time(), self.cfg.cooldown_seconds,
+                                                self.cfg.improvement, deactivate_missing=False):
+                now = time.time()
+                if not all(-5 <= now - at <= payload['max_age_seconds'] for at in payload['leg_observed_at']):
+                    store.delivery(row_id, 'expired')
+                    continue
+                try:
+                    sender(self.cfg.ntfy_url, self.cfg.ntfy_token_env, payload, auth_mode=self.cfg.ntfy_auth_mode)
+                    store.delivery(row_id, 'sent')
+                    sent += 1
+                except Exception:
+                    store.delivery(row_id, 'failed_or_unknown')
+        finally:
+            store.close()
+        return sent
 
     def history(self, params, samples=False):
         page = integer(params, 'page', 0, 0, 100000)

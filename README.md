@@ -128,6 +128,10 @@ credit budget, fee estimates and what can go wrong.
   Polymarket US, Novig and ProphetX, with FanDuel/DraftKings as signals only. These alert
   with `[oddsapi] alerts = true`.
 
+Set `[oddsapi] auto_scan = false` to stop timed Odds API scans: credits are then only
+spent when you press **Scan now** on the dashboard, and that scan sends phone alerts for
+its arbs too (same dedup, so an unchanged arb doesn't ping twice).
+
 Each feed only retires its own alerts, so one feed going quiet never re-sends the other's.
 `python -m arbwatch check` lists which alert paths are on. Odds API alerts include up to
 three **Open <venue>** buttons when the feed gives a link on that venue's own website.

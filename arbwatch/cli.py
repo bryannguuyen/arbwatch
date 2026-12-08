@@ -273,8 +273,9 @@ def main(argv=None):
             line = f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}"
             if cfg.source in ('oddsapi', 'all'):
                 o = cfg.oddsapi
-                line += (f" | Odds API key set | {o.cost_per_cycle} credit(s) per scan, every "
-                         f"{o.min_minutes_between_calls:g} min, max {o.max_credits_per_day}/day"
+                line += (f" | Odds API key set | {o.cost_per_cycle} credit(s) per scan, "
+                         + (f"every {o.min_minutes_between_calls:g} min" if o.auto_scan else 'only on Scan now')
+                         + f", max {o.max_credits_per_day}/day"
                          f" | alerts {'ON' if o.alerts else 'off'}")
             if cfg.source in ('live', 'all'):
                 lv = cfg.live

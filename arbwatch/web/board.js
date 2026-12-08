@@ -188,7 +188,7 @@ function statusView() {
     ${tile('Credits left', left == null ? '—' : esc(left.toLocaleString()), left == null ? 'Shows after the first scan' : `Stops at ${s.min_credits_left ?? '—'} to keep a reserve`)}
     ${tile('Used today', esc(today) + (dayCap ? ` <small>/ ${esc(dayCap)}</small>` : ''), `${s.credits_per_scan ?? '—'} credits per scan (UTC day)`)}
     ${tile('Last scan', r.updated_at ? esc(ago(now - r.updated_at)) : 'never', r.updated_at ? when(r.updated_at) : 'Run arbwatch to start')}
-    ${tile('Next scan', next == null ? '—' : esc(until(next)), `Every ${s.minutes_between_scans ?? '—'} min while arbwatch runs`)}
+    ${s.auto_scan === false ? tile('Next scan', 'On demand', 'Only when you press Scan now') : tile('Next scan', next == null ? '—' : esc(until(next)), `Every ${s.minutes_between_scans ?? '—'} min while arbwatch runs`)}
    </div>
    <section class="panel"><h3>Last scan</h3><dl>
     <dt>Tracker</dt><dd>${esc(d.tracker?.state || 'not running')}${d.tracker?.heartbeat_age_seconds != null ? ' · heartbeat ' + esc(ago(d.tracker.heartbeat_age_seconds)) : ''}</dd>
@@ -233,7 +233,7 @@ async function load() {
   }
 }
 
-// ---------- Scan now: one live Odds API scan from your Mac (spends credits, never bets) ----------
+// ---------- Scan now: one live Odds API scan from your Mac (spends credits, alerts your phone, never bets) ----------
 function toast(text, kind = '') {
   const t = $('#toast'); t.className = 'toast ' + kind; t.textContent = text;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add('hidden'), 9000);
@@ -252,7 +252,7 @@ async function scanNow() {
     if (!res.ok || !r.ok) toast('Scan skipped: ' + (r.reason || r.error || 'unknown problem'), 'warn');
     else {
       const errs = Object.keys(r.errors || {});
-      toast(`Scan done: ${r.arbs_found} arb${r.arbs_found === 1 ? '' : 's'} in ${r.markets} markets` + (r.credits_left != null ? ` · ${r.credits_left} credits left` : '') + (errs.length ? ` · problems with ${errs.map(sportName).join(', ')}` : ''), r.arbs_found ? 'good' : '');
+      toast(`Scan done: ${r.arbs_found} arb${r.arbs_found === 1 ? '' : 's'} in ${r.markets} markets` + (r.alerts_sent ? ` · ${r.alerts_sent} sent to your phone` : '') + (r.credits_left != null ? ` · ${r.credits_left} credits left` : '') + (errs.length ? ` · problems with ${errs.map(sportName).join(', ')}` : ''), r.arbs_found ? 'good' : '');
     }
   } catch { toast('Could not reach arbwatch. Is the dashboard still running?', 'warn'); }
   finally { btn.disabled = false; btn.textContent = 'Scan now'; load(); }
