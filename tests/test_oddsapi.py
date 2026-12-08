@@ -282,6 +282,8 @@ class Tracking(unittest.TestCase):
         self.assertEqual(restarted.poll(), [])
         self.assertEqual(len(client.calls), 1)
         self.assertEqual(restarted.report['waiting'], 'waiting_between_calls')
+        # The earlier scan stays readable through `markets` after a restart.
+        self.assertEqual(json.loads((self.data / 'oddsapi.json').read_text())['kind'], 'ODDS_API_SCAN')
         self.now[0] += 270 * 60
         restarted.poll()
         self.assertEqual(len(client.calls), 2)

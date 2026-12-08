@@ -352,8 +352,10 @@ class OddsTracker:
         if reason:
             self.report = {**self.report, 'waiting': reason,
                            'next_call_at': self.budget.next_call_at(), 'budget': self.budget.state}
-            if self.report['state'] == 'idle':
-                write_status(self.data_dir / 'oddsapi.json', self.report)
+            path = self.data_dir / 'oddsapi.json'
+            if self.report['state'] == 'idle' and not path.exists():
+                # Never replace the last real scan with an empty "waiting" report.
+                write_status(path, self.report)
             return []
         events, errors, idle = [], {}, []
         for sport in self.settings.sports:
