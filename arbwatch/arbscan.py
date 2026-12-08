@@ -286,6 +286,10 @@ def blockers(group: MarketGroup, settings: Settings, now: float) -> list[str]:
     if (((group.market == 'h2h' and group.sport.startswith('soccer_')) or '3_way' in group.market)
             and 'Draw' not in group.outcomes):
         found.append('three_way_draw_missing')
+    if group.market in ('spreads', 'totals') and group.line and money(group.line) % 1 == 0:
+        # A whole-number line can land exactly; venues push/void or settle such a
+        # result differently, so the profit is not guaranteed. Half-points only.
+        found.append('integer_line_push_risk')
     if now >= group.commence_at and not settings.include_live:
         found.append('in_play')
     return found
