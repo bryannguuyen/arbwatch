@@ -222,7 +222,7 @@ class ArbBoardTests(unittest.TestCase):
                 self.report = {'arbs_found': 1, 'markets_received': 4, 'errors': {}, 'budget': {'remaining': 470}}
         result = app.scan_now(Fake)
         self.assertEqual(calls, [True])
-        self.assertEqual(result, {'ok': True, 'arbs_found': 1, 'markets': 4, 'alerts_sent': 0, 'errors': {}, 'credits_left': 470})
+        self.assertEqual(result, {'ok': True, 'arbs_found': 1, 'paper_trades': 0, 'markets': 4, 'alerts_sent': 0, 'errors': {}, 'credits_left': 470})
         class Waiting(Fake):
             def poll(self, manual=False):
                 self.report = {'waiting': 'daily_credit_cap'}

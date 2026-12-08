@@ -8,6 +8,7 @@ from .engine import Limits
 from .models import money
 from .live import LiveSettings
 from .oddsapi import OddsSettings, load_settings as load_odds
+from .paper import PaperSettings, load_settings as load_paper
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class Config:
     ntfy_auth_mode: str = "token"
     live: LiveSettings = LiveSettings()
     oddsapi: OddsSettings = OddsSettings()
+    paper: PaperSettings = PaperSettings()
 
 
 def load(path: str | Path) -> Config:
@@ -105,4 +107,4 @@ def load(path: str | Path) -> Config:
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement, auth_mode, settings, odds)
+                  cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})))

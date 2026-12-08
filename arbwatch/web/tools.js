@@ -553,3 +553,89 @@ document.addEventListener('change', e => {
   }
   if (t.id === 'f-entry') { F.entry = Math.max(1, Number(t.value) || 10); saveF(); renderList(); }
 });
+
+// ---------- Paper trading: fake $ bankroll that takes every arb arbwatch finds ----------
+const PT = {data: null, loading: false, error: null, bank: 4000};
+async function loadPaper() {
+  PT.loading = true; renderList();
+  try {
+    const res = await fetch('/api/paper', {cache: 'no-store'});
+    const r = await res.json();
+    if (r.ok === false) throw new Error(r.reason || 'Unavailable');
+    PT.data = r; PT.error = null; PT.bank = Number(r.start_bankroll) || PT.bank;
+  } catch (e) { PT.error = e.message; }
+  PT.loading = false; renderList();
+}
+function paperChart(d) {
+  const pts = [{day: 'start', bankroll: d.start_bankroll}, ...d.series];
+  if (pts.length < 2) return '<p class="muted">The chart starts after the first paper arb settles.</p>';
+  const W = 640, H = 180, ys = pts.map(p => Number(p.bankroll)), lo = Math.min(...ys), hi = Math.max(...ys), span = (hi - lo) || 1;
+  const xy = pts.map((p, i) => [Math.round(i * W / (pts.length - 1)), Math.round(H - 12 - (Number(p.bankroll) - lo) / span * (H - 24))]);
+  const line = xy.map(([x, y]) => `${x},${y}`).join(' ');
+  return `<svg class="pchart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Paper bankroll over time">
+    <polyline points="0,${H} ${line} ${W},${H}" fill="currentColor" fill-opacity="0.12" stroke="none"></polyline>
+    <polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"></polyline></svg>
+    <div class="pchart-axis"><span>${esc(pts[1].day)}</span><span>${money(lo)} to ${money(hi)}</span><span>${esc(pts[pts.length - 1].day)}</span></div>`;
+}
+const PT_STATUS = {open: 'Waiting on game', settled: 'Settled', missed: 'Missed (price moved)', skipped: 'Skipped'};
+const plainPct = v => (Number(v) * 100).toFixed(1).replace(/\.0$/, '') + '%';
+TOOLS.paper = {
+  title: 'Paper trading', noTabs: true,
+  count: () => PT.data ? PT.data.counts.placed : null,
+  mount: () => {
+    if (!PT.data && !PT.loading) setTimeout(loadPaper, 0);
+    return `<div class="tool"><p class="note">Fake money only. While <code>run</code> is going (and on every Scan now), arbwatch “takes” each arb it finds with this bankroll the way you would: money split across your apps, a capped stake per arb, each app's bet limit and cash respected, some arbs missed because the price moved, and a little lost to worse fills. Nothing is sent to any app.</p>
+      <div class="pt-form"><a class="btn" href="/api/paper.csv" download>Download spreadsheet (CSV)</a><button class="btn" data-t="prefresh" data-v="1">Refresh</button>
+      <label>Start over with $<input id="pt-bank" type="number" min="100" step="100" value="${PT.bank}"></label><button class="btn ghost" data-t="preset" data-v="1">Reset paper bankroll</button></div><div id="paper"></div></div>`;
+  },
+  update() {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const el = $('#paper');
+    if (!el) return;
+    if (PT.loading && !PT.data) { el.innerHTML = '<p class="note">Loading paper trades…</p>'; return; }
+    if (PT.error) { el.innerHTML = empty('Paper ledger unavailable', PT.error); return; }
+    const d = PT.data;
+    if (!d) return;
+    const n = Number, c = d.counts, s = d.settings;
+    const tile = (label, value, note, cls = '') => `<div class="tile"><small>${esc(label)}</small><b class="${cls}">${value}</b><span>${esc(note)}</span></div>`;
+    const sign = v => n(v) >= 0 ? 'pos' : 'neg';
+    const venues = Object.entries(d.venues).map(([v, x]) => `<tr><td>${chip(v)} ${esc(venue(v).name)}</td><td class="num">${money(n(x.cash))}</td><td class="num">${money(n(x.locked))}</td><td class="num">${money(n(x.cash) + n(x.locked))}</td></tr>`).join('');
+    const rows = d.trades.slice(0, 150).map(t => `<tr><td class="muted">${esc(new Date(t.created_at * 1000).toLocaleString([], {month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit'}))}</td>
+      <td>${esc(t.title)}<br><small class="muted">${esc(t.market)}${t.reason ? ' · ' + esc(t.reason) : ''}</small></td>
+      <td>${t.legs.filter(l => n(l.stake) > 0).map(l => `<div class="${t.legs[t.winner] === l ? 'pos' : ''}">${chip(l.venue)} ${money(n(l.stake))} ${esc(l.outcome)}</div>`).join('') || '<span class="muted">none</span>'}</td>
+      <td>${esc(PT_STATUS[t.status] || t.status)}</td><td class="num">${n(t.cost) ? money(n(t.cost)) : '—'}</td>
+      <td class="num ${sign(t.profit)}">${n(t.cost) ? money(n(t.profit), true) : '—'}</td></tr>`).join('');
+    el.innerHTML = `<div class="tiles">
+        ${tile('Paper bankroll', money(n(d.bankroll)), `Started at ${money(n(d.start_bankroll))}, ${ago(Date.now() / 1000 - d.started_at)}`)}
+        ${tile('Profit (settled)', money(n(d.realized_profit), true), `${plainPct(d.roi_on_bankroll)} of the bankroll`, sign(d.realized_profit))}
+        ${tile('Waiting to settle', money(n(d.pending_profit), true), `${c.open} arb${c.open === 1 ? '' : 's'} in games not over yet`)}
+        ${tile('Per day', money(n(d.per_day), true), `About ${money(n(d.projected_30_days), true)} per 30 days at this pace`, sign(d.per_day))}
+        ${tile('Arbs taken', esc(c.placed), `${c.missed} missed, ${c.skipped} skipped${d.avg_profit_per_arb ? ', avg ' + money(n(d.avg_profit_per_arb), true) : ''}`)}
+      </div>
+      <section class="panel"><h3>Bankroll over time</h3>${paperChart(d)}</section>
+      <div class="bets-grid">
+        <section class="panel"><h3>Money in each app</h3><table class="bets"><thead><tr><th>App</th><th class="num">Free cash</th><th class="num">In bets</th><th class="num">Total</th></tr></thead><tbody>${venues}</tbody></table>
+          <p class="muted">Same as real life: an arb only fits if both apps have the cash. Move money between apps when one runs low.</p></section>
+        <section class="panel"><h3>Rules it follows</h3><ul class="muted rules">
+          <li>Up to ${plainPct(s.max_stake_pct)} of the bankroll per arb, never past an app's bet limit</li>
+          <li>Skips arbs under ${money(n(s.min_stake))} total</li>
+          <li>${plainPct(s.miss_rate)} of arbs are “missed” (price moved before both bets went in)</li>
+          <li>${plainPct(s.slippage)} of the stake lost to worse fills</li>
+          <li>One position per market; settles ${esc(s.settle_hours)}h after start (or when a Kalshi/Poly market closes)</li>
+          <li>Change these under <code>[paper]</code> in config.toml</li></ul></section>
+      </div>
+      <section class="panel"><h3>Paper trades</h3>${rows ? `<table class="bets"><thead><tr><th>When</th><th>Game</th><th>Bets (winner in green)</th><th>Status</th><th class="num">Staked</th><th class="num">Profit</th></tr></thead><tbody>${rows}</tbody></table>`
+        : '<p class="muted">No paper arbs yet. Leave <code>run</code> going (or press Scan now) and every arb it finds lands here.</p>'}</section>`;
+  },
+};
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-t="prefresh"],[data-t="preset"]');
+  if (!t) return;
+  e.stopPropagation();
+  if (t.dataset.t === 'prefresh') return loadPaper();
+  const bank = Number($('#pt-bank')?.value) || 4000;
+  if (!confirm(`Erase all paper trades and start over with $${bank.toLocaleString()}?`)) return;
+  try { const r = await post('/api/paper/reset', {bankroll: String(bank)}); if (r.ok === false) throw new Error(r.reason); PT.data = r; PT.bank = bank; toast('Paper bankroll reset', 'good'); }
+  catch (err) { toast(err.message, 'bad'); }
+  renderList();
+}, true);

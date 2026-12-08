@@ -193,6 +193,21 @@ When a venue's bet limit (reported by the feed, or your own `[oddsapi.max_stake]
 smaller than your `max_cost` split, the whole split shrinks to fit and the alert says
 which limit capped it.
 
+## Paper trading ($4,000 fake bankroll)
+
+While `run` is going, and on every **Scan now**, arbwatch "takes" each arb it finds with a
+fake bankroll (default $4,000, split evenly across Kalshi, Polymarket US, Novig and
+ProphetX). It sizes like a careful person would: at most 5% of the bankroll per arb, never
+past an app's bet limit or the cash left in that app, one position per market, 15% of arbs
+marked missed (the price moved), and 0.5% of each stake lost to worse fills. Arbs settle a
+few hours after the game starts; the winning leg is picked at random, weighted by its odds.
+
+Open **Paper trading** on the board for bankroll, profit, per-day pace, a bankroll chart and
+every trade, or download the spreadsheet (`/api/paper.csv`, opens in Excel or Google
+Sheets) with running totals. Change the rules under `[paper]` in `config.toml`; the
+**Reset paper bankroll** button starts over. Data lives in `data/paper.db`. Nothing is sent
+to any venue.
+
 ## Local dashboard
 
 With `source = "oddsapi"` or `"all"` the dashboard opens on the **arb board** (direct-feed alerts are under `/classic`): arbs and near misses

@@ -101,6 +101,21 @@ class Application:
                             'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
                 'settings': settings}
 
+    def paper(self, action, *args):
+        """Paper trading ledger (fake money). action: summary, csv, record, reset."""
+        from .paper import Paper, PaperSettings
+        self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        book = Paper(self.cfg.data_dir / 'paper.db', getattr(self.cfg, 'paper', None) or PaperSettings())
+        try:
+            if action == 'reset':
+                raw = args[0] if args else {}
+                return book.reset(money(str(raw.get('bankroll', book.settings.bankroll))))
+            return getattr(book, action)(*args)
+        except (ValueError, ArithmeticError) as exc:
+            return {'ok': False, 'reason': str(exc) or type(exc).__name__}
+        finally:
+            book.close()
+
     def whales(self, raw, fetch=None):
         """Big recent Kalshi sports trades (public tape). Read only."""
         from . import whales
@@ -137,7 +152,9 @@ class Application:
                 why = tracker.report.get('waiting')
                 return {'ok': False, 'reason': reasons.get(why, why or 'Scan skipped')}
             r = tracker.report
-            return {'ok': True, 'arbs_found': r.get('arbs_found', 0), 'markets': r.get('markets_received', 0),
+            paper_new = self.paper('record', getattr(tracker, 'paper_candidates', []))
+            return {'ok': True, 'arbs_found': r.get('arbs_found', 0),
+                    'paper_trades': len(paper_new) if isinstance(paper_new, list) else 0, 'markets': r.get('markets_received', 0),
                     'alerts_sent': self.alert(arbs),
                     'errors': r.get('errors', {}), 'credits_left': (r.get('budget') or {}).get('remaining')}
         finally:
@@ -334,6 +351,11 @@ def make_server(cfg, port=8765):
                     result = {'csrf': app.csrf}
                 elif path.path == '/api/odds':
                     result = app.odds()
+                elif path.path == '/api/paper':
+                    result = app.paper('summary')
+                elif path.path == '/api/paper.csv':
+                    return self.send_data(app.paper('csv').encode(), content_type='text/csv; charset=utf-8',
+                                          download='arbwatch-paper-trades.csv')
                 elif path.path == '/api/overview':
                     result = app.overview()
                 elif path.path in ('/api/history', '/api/samples'):
@@ -380,6 +402,8 @@ def make_server(cfg, port=8765):
                     result = app.scan_now()
                 elif path == '/api/whales':
                     result = app.whales(raw)
+                elif path == '/api/paper/reset':
+                    result = app.paper('reset', raw)
                 elif path == '/api/bets':
                     result = app.ledger('save_bet', raw)
                 elif path.startswith('/api/bets/'):

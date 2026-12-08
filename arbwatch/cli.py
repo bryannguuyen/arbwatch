@@ -62,6 +62,21 @@ def run(cfg, once=False):
         status = {}
         logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
         live = odds = None
+        from .paper import Paper
+        try:
+            paper = Paper(cfg.data_dir / 'paper.db', cfg.paper)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            paper = None
+            logger.warning('Paper trading off (%s)', type(exc).__name__)
+
+        def paper_take(items):
+            if paper is None or not items:
+                return
+            try:
+                for r in paper.record(items):
+                    logger.info('PAPER_TRADE %s', json.dumps(r))
+            except (OSError, sqlite3.Error, ValueError, ArithmeticError) as exc:
+                logger.warning('Paper trade failed (%s)', type(exc).__name__)
         if cfg.source in ('oddsapi', 'all'):
             from .oddsapi import OddsTracker
             odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
@@ -96,12 +111,16 @@ def run(cfg, once=False):
                     # first; its failure never stops the direct Kalshi/Polymarket/Novig feed.
                     try:
                         odds_status = odds_cycle(cfg, odds, store, deliver, logger)
+                        if odds.fresh:
+                            paper_take(getattr(odds, 'paper_candidates', []))
                     except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                         logger.warning('Odds API step failed (%s)', type(exc).__name__)
                         odds_status = {'state': 'degraded', 'error': type(exc).__name__}
                 try:
                     if odds is not None and live is None:
                         status = odds_cycle(cfg, odds, store, deliver, logger)
+                        if odds.fresh:
+                            paper_take(getattr(odds, 'paper_candidates', []))
                         status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                         write_status(cfg.data_dir / "status.json", status)
                         if once:
@@ -118,6 +137,7 @@ def run(cfg, once=False):
                         candidates = []
                         for candidate in live.confirmed_candidates():
                             candidates.append(candidate)
+                            paper_take([candidate])
                             # Deliver immediately after this pair's recheck. Do
                             # not wait for unrelated opportunities to be read.
                             emitted = store.record([candidate], time.time(), cfg.cooldown_seconds,
@@ -192,6 +212,8 @@ def run(cfg, once=False):
                 stop.wait(min(60, cfg.poll_seconds * (2 ** min(failures, 5))))
         finally:
             store.close()
+            if paper is not None:
+                paper.close()
             write_status(cfg.data_dir / "status.json", {**status, "state": "stopped",
                                                         "heartbeat_at": time.time()})
     return 0

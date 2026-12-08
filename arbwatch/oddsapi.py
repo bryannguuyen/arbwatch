@@ -702,6 +702,7 @@ class OddsTracker:
             errors['parse'] = type(exc).__name__
         scan = s.scan_settings()
         arbs, rows = [], []
+        self.paper_candidates = []  # Every qualifying arb, alerts on or off.
         previous, prev_at = self.load_snapshot(now)
         snapshot = {}
         for g in found:
@@ -715,6 +716,8 @@ class OddsTracker:
                 block.append('below_min_profit_or_roi')
             if ok and not s.alerts:
                 block.append('oddsapi_alerts_disabled')
+            if ok:
+                self.paper_candidates.append(arb)
             if ok and s.alerts:
                 arbs.append(arb)
             ref, age = s.reference, s.max_quote_age_seconds

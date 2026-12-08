@@ -58,6 +58,16 @@ min_roi = "0.01" # 1% of all-in purchase cost
 max_age_seconds = 5
 max_skew_seconds = 2
 
+[paper] # Fake-money ledger: takes every arb found while `run` goes (and on Scan now). Never bets.
+enabled = true
+bankroll = "4000"
+venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # bankroll split evenly across these
+max_stake_pct = "0.05" # most of the bankroll put into one arb (both legs together)
+min_stake = "20"       # skip arbs smaller than this after sizing
+slippage = "0.005"     # share of each arb's stake lost to worse fills
+miss_rate = "0.15"     # share of arbs "missed" because the price moved first
+settle_hours = 3       # Odds API arbs settle this long after game start
+
 [notifications]
 ntfy_url = "" # HTTPS private-topic URL, e.g. https://ntfy.sh/YOUR_PRIVATE_TOPIC
 token_env = "ARBWATCH_NTFY_TOKEN"
