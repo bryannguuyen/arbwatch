@@ -254,3 +254,179 @@ document.addEventListener('input', e => {
   if (e.target.closest?.('.calcs')) TOOLS.calc.update();
 });
 document.addEventListener('change', e => { if (e.target.id === 'p-venue') { P.venue = e.target.value; renderList(); } });
+
+// ---------- Odds screen ----------
+const S = {props: false, sport: 'all'};
+TOOLS.screen = {
+  title: 'Odds screen',
+  count: () => null,
+  mount: () => '<div class="tool" id="screen"></div>',
+  update(el, all) {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const books = myBooks();
+    const groups = all.filter(g => (S.props || !isProp(g)) && (S.sport === 'all' || g.sport === S.sport) && !(g.live ^ (state.when === 'live')));
+    const venues = [...new Set(all.flatMap(g => (g.quotes || []).map(q => q.venue)))]
+      .sort((a, b) => (BET.includes(a) ? 0 : 1) - (BET.includes(b) ? 0 : 1) || venue(a).name.localeCompare(venue(b).name));
+    const sports = [...new Set(all.map(g => g.sport))];
+    const c = (k, v, label, on) => `<button class="chip ${on ? 'on' : ''}" data-t="${k}" data-v="${esc(v)}">${esc(label)}</button>`;
+    const head = `<tr><th>Game / market</th><th>Pick</th><th>Fair</th>${venues.map(v => `<th>${chip(v)}</th>`).join('')}</tr>`;
+    const body = groups.slice(0, 150).map(g => (g.outcomes || []).map((o, i) => {
+      const qs = (g.quotes || []).filter(q => q.outcome === o);
+      const best = bestFor(g, o, books);
+      const fp = fairOf(g, o);
+      return `<tr class="${i === 0 ? 'first' : ''}">${i === 0 ? `<td rowspan="${g.outcomes.length}"><b>${esc(g.title)}</b><br><small class="muted">${esc(sportName(g.sport))} · ${esc(cap(g.market))} · ${esc(when(g.commence_at))}</small></td>` : ''}
+        <td>${esc(short(o))}</td><td class="muted">${fp ? odds(1 / fp) : '—'}</td>${venues.map(v => {
+          const q = qs.find(x => x.venue === v);
+          if (!q) return '<td class="muted">·</td>';
+          const ev = evOf(g, q), top = best && best.venue === v;
+          return `<td class="${top ? 'best' : ''}${ev > 0 && q.role === 'bet' ? ' plus' : ''}" title="${q.role === 'bet' && ev != null ? 'EV ' + pctTxt(ev) : ''}">${esc(odds(q.odds))}</td>`;
+        }).join('')}</tr>`;
+    }).join('')).join('');
+    el.querySelector('#screen').innerHTML = `<p class="note">Every price from the last scan, side by side. Green box = best price on your apps. Green text = beats the fair price after fees. FanDuel/DraftKings are reference only.</p>
+      <div class="chips">${c('ssport', 'all', 'All', S.sport === 'all')}${sports.map(s => c('ssport', s, sportName(s), S.sport === s)).join('')}<span class="sep"></span>${c('sprops', '1', 'Include props', S.props)}</div>
+      ${groups.length ? `<div class="screen-wrap"><table class="screen">${head}${body}</table></div>${groups.length > 150 ? '<p class="note">Showing the first 150 markets. Use search or a sport filter.</p>' : ''}` : empty('No markets', 'Nothing in the last scan matches.')}`;
+  },
+};
+
+// ---------- Prop discrepancies ----------
+function discrepancies(all) {
+  const by = {};
+  for (const g of all) {
+    if (!isProp(g) || /_alternate$/.test(g.market_key) || pointOf(g) == null) continue;
+    if (state.when === 'live' ? !g.live : g.live) continue;
+    const k = g.event_id + '|' + statOf(g) + '|' + playerOf(g);
+    const d = by[k] || (by[k] = {g, player: playerOf(g), stat: statOf(g), lines: {}});
+    for (const q of g.quotes || []) (d.lines[q.venue] ||= {point: pointOf(g), g})
+  }
+  const out = [];
+  for (const d of Object.values(by)) {
+    const entries = Object.entries(d.lines);
+    const bets = entries.filter(([v]) => BET.includes(v) && myBooks().has(v));
+    if (!bets.length) continue;
+    const pts = entries.map(([, x]) => x.point);
+    const gap = Math.max(...pts) - Math.min(...pts);
+    if (gap <= 0) continue;
+    const low = bets.reduce((a, b) => b[1].point < a[1].point ? b : a), high = bets.reduce((a, b) => b[1].point > a[1].point ? b : a);
+    out.push({...d, entries, gap, low, high});
+  }
+  return out.sort((a, b) => b.gap - a.gap);
+}
+TOOLS.disc = {
+  title: 'Prop discrepancies',
+  count: all => discrepancies(all).length,
+  mount: () => '<div class="tool" id="disc"></div>',
+  update(el, all) {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const list = discrepancies(all);
+    const priceAt = (x, v, side) => { const q = (x.g.quotes || []).find(q => q.venue === v && sideOf(q.outcome) === side); return q ? odds(q.odds) : '—'; };
+    el.querySelector('#disc').innerHTML = `<p class="note">Player props where apps post <b>different main lines</b>. The lowest line is the easiest Over, the highest is the easiest Under. A big gap between two of your apps can be a middle (see Middles for the math).</p>` + (!list.length
+      ? empty('No line differences', 'Every app posted the same main line for each prop in the last scan, or there are no props (set extra_markets = "all").')
+      : list.slice(0, 120).map(d => `<article class="card"><div class="roi pos"><b>${esc(d.gap)} pts</b><small>line gap</small></div>
+        <div class="ev"><small>${esc(when(d.g.commence_at))}</small><span>${esc(d.player)} · ${esc(statName(d.stat))}</span><small class="mk">${esc(d.g.title)} · Over ${esc(d.low[1].point)} on ${esc(venue(d.low[0]).name)} (${priceAt(d.low[1], d.low[0], 'over')}), Under ${esc(d.high[1].point)} on ${esc(venue(d.high[0]).name)} (${priceAt(d.high[1], d.high[0], 'under')})</small></div>
+        <div class="legs"><table class="ptable"><thead><tr><th>App</th><th>Line</th><th>Over</th><th>Under</th></tr></thead><tbody>${d.entries.sort((a, b) => a[1].point - b[1].point).map(([v, x]) => `<tr><td>${chip(v)} ${esc(venue(v).name)}</td><td><b>${esc(x.point)}</b></td><td>${priceAt(x, v, 'over')}</td><td>${priceAt(x, v, 'under')}</td></tr>`).join('')}</tbody></table></div></article>`).join(''));
+  },
+};
+
+// ---------- FanDuel / DraftKings Predicts price check ----------
+const PC = {q: '', id: null, prices: {}, shown: ''};
+// Fee per $1 contract at price p (dollars), from each app's published schedule (Dec 2026).
+const PREDICTS = {
+  fd: {name: 'FanDuel Predicts', fee: p => 0.02},  // 2% of the $1 payout.
+  dk: {name: 'DraftKings Predictions', fee: p => (p < 0.20 || p >= 0.97 ? 0.01 : 0.02)},
+};
+const predictsOdds = (app, cents) => { const p = cents / 100; return p > 0 && p < 1 ? 1 / (p + PREDICTS[app].fee(p)) : null; };
+TOOLS.predicts = {
+  title: 'FD/DK Predicts check', noTabs: true,
+  count: () => null,
+  mount: () => `<div class="tool"><p class="note">FanDuel Predicts and DraftKings Predictions have no public price feed, so arbwatch can't scan them. Look up the same market here, type the price you see in their app (in cents), and this shows the price after their fee, the edge vs the fair price, and whether it makes an arb with your other apps. Fees: FanDuel 2¢ per contract; DraftKings 1–2¢ per contract.</p>
+    <label class="search wide"><span aria-hidden="true">⌕</span><input id="pc-q" type="search" placeholder="Find the market: team, player or prop" autocomplete="off" value="${esc(PC.q)}"></label>
+    <div id="pc-list"></div><div id="pc-sel"></div></div>`,
+  update(el, all) {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const q = PC.q.trim().toLowerCase();
+    const matches = q.length < 2 ? [] : all.filter(g => (g.outcomes || []).length === 2 && (g.title + ' ' + g.market + ' ' + (g.outcomes || []).join(' ')).toLowerCase().includes(q)).slice(0, 12);
+    $('#pc-list').innerHTML = matches.map(g => `<button class="chip ${PC.id === g.id ? 'on' : ''}" data-t="pcpick" data-v="${esc(g.id)}">${esc(g.title)} · ${esc(cap(g.market))}</button>`).join(' ') || (q.length >= 2 ? '<p class="note">No two-sided market matches in the last scan.</p>' : '');
+    const g = all.find(r => r.id === PC.id);
+    if (!g) { $('#pc-sel').innerHTML = ''; PC.shown = ''; return; }
+    if (PC.shown !== g.id) {
+      PC.shown = g.id;
+      $('#pc-sel').innerHTML = `<section class="panel"><h3>${esc(g.title)} · ${esc(cap(g.market))}</h3><table class="ptable"><thead><tr><th>Side</th><th>Fair</th><th>Best on your apps</th><th>FanDuel Predicts ¢</th><th>DraftKings Predictions ¢</th></tr></thead><tbody>
+        ${g.outcomes.map((o, i) => { const b = bestFor(g, o, myBooks()); const fp = fairOf(g, o); return `<tr><td>${esc(short(o))}</td><td>${fp ? (fp * 100).toFixed(1) + '%' : '—'}</td><td>${b ? esc(odds(b.odds)) + ' ' + chip(b.venue) : '—'}</td>
+          <td><input class="cents" data-pc="fd|${i}" inputmode="numeric" placeholder="e.g. 48" value="${esc(PC.prices[g.id + '|fd|' + i] ?? '')}"></td><td><input class="cents" data-pc="dk|${i}" inputmode="numeric" placeholder="e.g. 48" value="${esc(PC.prices[g.id + '|dk|' + i] ?? '')}"></td></tr>`; }).join('')}
+        </tbody></table><div id="pc-out" class="out"></div></section>`;
+    }
+    const lines = [];
+    for (const app of ['fd', 'dk']) for (const i of [0, 1]) {
+      const cents = Number(PC.prices[g.id + '|' + app + '|' + i]);
+      const e = predictsOdds(app, cents);
+      if (!e) continue;
+      const o = g.outcomes[i], other = bestFor(g, g.outcomes[1 - i], myBooks()), fp = fairOf(g, o);
+      let txt = `<b>${esc(PREDICTS[app].name)} ${esc(short(o))} at ${cents}¢</b> = ${esc(odds(e))} after fee`;
+      if (fp) txt += ` · edge vs fair <b class="${fp * e - 1 > 0 ? 'pos' : 'neg'}">${pctTxt(fp * e - 1)}</b>`;
+      if (other) {
+        const eo = eff(other), imp = 1 / e + 1 / eo, tot = stakeTotal(), ret = tot / imp;
+        txt += ret > tot
+          ? ` · <b class="pos">ARB ${pctTxt(1 / imp - 1)}</b>: ${money(tot / (e * imp))} on ${esc(PREDICTS[app].name)} + ${money(tot / (eo * imp))} on ${esc(short(other.outcome))} at ${esc(venue(other.venue).name)} ${esc(odds(other.odds))} returns ${money(ret)} either way`
+          : ` · no arb with ${esc(venue(other.venue).name)} ${esc(odds(other.odds))} (${pctTxt(1 / imp - 1)})`;
+      }
+      lines.push(`<p>${txt}</p>`);
+    }
+    const out = $('#pc-out');
+    if (out) out.innerHTML = lines.join('') || '<p class="note">Type a price in cents to check it.</p>';
+  },
+};
+
+// ---------- Whale watch ----------
+const W = {min: 1000, data: null, loading: false, error: null};
+async function loadWhales() {
+  W.loading = true; renderList();
+  try {
+    const r = await post('/api/whales', {min_dollars: String(W.min)});
+    if (r.ok === false) throw new Error(r.reason || 'Unavailable');
+    W.data = r; W.error = null;
+  } catch (e) { W.error = e.message; }
+  W.loading = false; renderList();
+}
+TOOLS.whale = {
+  title: 'Whale watch', noTabs: true,
+  count: () => W.data ? W.data.whales.length : null,
+  mount: () => {
+    if (!W.data && !W.loading) setTimeout(loadWhales, 0);
+    return `<div class="tool"><p class="note">Big recent trades on Kalshi sports markets, from Kalshi's public trade tape (free, no credits). A large buy can mean sharp money; check whether your other apps still show the old price. Not every big trade is smart.</p>
+    <div class="form promo-form"><label>Show trades of at least $<input id="w-min" type="number" min="50" step="50" value="${W.min}"></label><button class="btn" data-t="wrefresh" data-v="1">Refresh</button></div><div id="whales"></div></div>`;
+  },
+  update() {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const el = $('#whales');
+    if (!el) return;
+    if (W.loading && !W.data) { el.innerHTML = '<p class="note">Loading Kalshi trades…</p>'; return; }
+    if (W.error) { el.innerHTML = empty('Kalshi trades unavailable', W.error + '. This needs your Mac to reach Kalshi; try Refresh.'); return; }
+    const d = W.data;
+    if (!d) return;
+    const span = d.oldest_at ? Math.max(1, Math.round((d.fetched_at - d.oldest_at) / 60)) : null;
+    const flows = d.markets.slice(0, 12).map(f => `<tr><td>${esc(f.title || f.ticker)}</td><td class="pos">${money(Number(f.yes))}</td><td class="neg">${money(Number(f.no))}</td><td>${esc(f.trades)}</td><td class="muted">${esc(ago(d.fetched_at - f.last_at))}</td></tr>`).join('');
+    const rows = d.whales.slice(0, 100).map(w => `<tr><td class="muted">${esc(ago(d.fetched_at - w.at))}</td><td>${esc(w.title || w.ticker)}</td><td class="${w.side === 'yes' ? 'pos' : 'neg'}">${esc(w.side.toUpperCase())} @ ${Math.round(Number(w.price) * 100)}¢</td><td><b>${money(Number(w.dollars))}</b></td><td class="muted">to win ${money(Number(w.to_win))}</td></tr>`).join('');
+    el.innerHTML = `<p class="note">${esc(d.sports_trades)} sports trades in the last ${span ?? '?'} min of Kalshi's tape · ${esc(d.whales.length)} at ${money(Number(d.min_dollars))}+${W.loading ? ' · refreshing…' : ''}</p>` + (!d.whales.length ? empty('No whales right now', 'No sports trade that big in Kalshi\'s latest 1,000 trades. Lower the amount or refresh during big games.')
+      : `<section class="panel"><h3>Where the big money went</h3><table class="ptable"><thead><tr><th>Market</th><th>Yes $</th><th>No $</th><th>Trades</th><th>Last</th></tr></thead><tbody>${flows}</tbody></table></section>
+         <section class="panel"><h3>Big trades</h3><table class="ptable"><thead><tr><th>When</th><th>Market</th><th>Side</th><th>Size</th><th></th></tr></thead><tbody>${rows}</tbody></table></section>`);
+  },
+};
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-t]');
+  if (!t) return;
+  const k = t.dataset.t, v = t.dataset.v;
+  if (k === 'ssport') S.sport = v;
+  else if (k === 'sprops') S.props = !S.props;
+  else if (k === 'pcpick') { PC.id = v; PC.shown = ''; }
+  else if (k === 'wrefresh') { e.stopPropagation(); return loadWhales(); }
+  else return;
+  e.stopPropagation();
+  renderList();
+}, true);
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'pc-q') { PC.q = t.value; return renderList(); }
+  if (t.dataset?.pc) { PC.prices[PC.id + '|' + t.dataset.pc] = t.value; return renderList(); }
+  if (t.id === 'w-min') { W.min = Math.max(50, Number(t.value) || 1000); }
+});

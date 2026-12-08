@@ -156,6 +156,18 @@ their alternates) on any of your apps. Usually one bet wins and you pay a little
 lands between the lines both win. `middle_max_loss` (5%) sets how costly a miss can be;
 `middle_alerts = true` sends them to your phone.
 
+**Odds screen, prop discrepancies, steam chaser.** The odds screen puts every app's price side
+by side. Prop discrepancies lists props where apps post different main lines. Steam chaser is the
+Momentum list under a new name.
+
+**Whale watch.** Big recent trades on Kalshi sports markets from Kalshi's public trade tape (no key,
+no Odds API credits). Press Refresh; the dashboard fetches the latest 1,000 trades.
+
+**FD/DK Predicts check.** FanDuel Predicts and DraftKings Predictions have no public price feed (and
+are not on The Odds API), so they can't be scanned. Find the market, type the price you see in
+their app, and the page applies their fee (FanDuel 2¢, DraftKings 1–2¢ per contract) and shows the
+edge and any arb against your other apps.
+
 **Low hold, promo converter, calculators.** Low hold (formerly Near misses) lists the cheapest
 two-sided markets. The promo converter turns a bonus bet on one app into cash by hedging on
 another. Calculators: no-vig fair odds, EV + Kelly stake, 2-way arb/hedge and an odds converter.

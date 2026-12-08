@@ -101,6 +101,20 @@ class Application:
                             'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
                 'settings': settings}
 
+    def whales(self, raw, fetch=None):
+        """Big recent Kalshi sports trades (public tape). Read only."""
+        from . import whales
+        try:
+            amount = money(str(raw.get('min_dollars', '1000')))
+            if not amount.is_finite() or not 50 <= amount <= 1_000_000:
+                raise ValueError
+        except (ValueError, ArithmeticError, AttributeError):
+            return {'ok': False, 'reason': 'min_dollars must be from 50 to 1,000,000'}
+        try:
+            return whales.whales(amount, **({'fetch': fetch} if fetch else {}))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return {'ok': False, 'reason': f'Kalshi trades unavailable ({type(exc).__name__})'}
+
     def scan_now(self, tracker_factory=None):
         """One Odds API scan on request. Spends credits and sends phone alerts for
         arbs (when [oddsapi] alerts = true); never bets."""
@@ -364,6 +378,8 @@ def make_server(cfg, port=8765):
                 path = urlsplit(self.path).path
                 if path == '/api/scan':
                     result = app.scan_now()
+                elif path == '/api/whales':
+                    result = app.whales(raw)
                 elif path == '/api/bets':
                     result = app.ledger('save_bet', raw)
                 elif path.startswith('/api/bets/'):

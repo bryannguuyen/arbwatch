@@ -155,7 +155,7 @@ function renderList() {
   const tool = window.TOOLS?.[state.view];
   document.body.dataset.view = state.view;
   for (const [k, t] of Object.entries(window.TOOLS || {})) { const n = $('#n-' + k); if (n) n.textContent = t.count(all) ?? ''; }
-  $('#title').textContent = tool ? tool.title : {arbs: 'Arbitrage', ev: '+EV bets', mom: 'Momentum', near: 'Low hold', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
+  $('#title').textContent = tool ? tool.title : {arbs: 'Arbitrage', ev: '+EV bets', mom: 'Steam chaser', near: 'Low hold', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
   document.body.classList.toggle('status-view', ['status', 'bets'].includes(state.view) || !!tool?.noTabs);
   if (tool) {
     if (el.dataset.mounted !== state.view) { el.innerHTML = tool.mount(); el.dataset.mounted = state.view; }

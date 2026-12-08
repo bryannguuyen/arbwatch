@@ -179,3 +179,15 @@ table.bets td.num{text-align:right;font-variant-numeric:tabular-nums}
 .calcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.calcs>.note{grid-column:1/-1}
 .calcs .out{margin-top:10px;font-size:14px;line-height:1.6}
 .promo-form{max-width:520px}
+.screen-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r);max-height:75vh}
+table.screen{border-collapse:collapse;font-size:12.5px;width:100%}
+table.screen th{position:sticky;top:0;background:var(--panel2);padding:6px 8px;text-align:center;font-weight:600;z-index:1}
+table.screen th:first-child,table.screen th:nth-child(2){text-align:left}
+table.screen td{padding:5px 8px;border-top:1px solid var(--line);text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.screen td:first-child,table.screen td:nth-child(2){text-align:left;white-space:normal}
+table.screen tr.first td{border-top:2px solid var(--line2)}
+table.screen td.best{outline:1px solid var(--pos);outline-offset:-3px;border-radius:6px}
+table.screen td.plus{color:var(--pos);font-weight:700}
+.search.wide{max-width:520px}.search.wide input{width:100%}
+input.cents{width:80px;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;height:30px;padding:0 8px;color:var(--text)}
+#pc-list{display:flex;flex-wrap:wrap;gap:6px}
