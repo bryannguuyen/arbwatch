@@ -152,15 +152,24 @@ function renderList() {
   const all = rows(), b = bucket(all), list = b[state.view] || [];
   $('#n-pre').textContent = all.filter(g => !g.live).length; $('#n-live').textContent = all.filter(g => g.live).length;
   $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-mom').textContent = b.mom.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
-  $('#title').textContent = {arbs: 'Arbitrage', ev: '+EV bets', mom: 'Momentum', near: 'Near misses', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
-  document.body.classList.toggle('status-view', ['status', 'bets'].includes(state.view));
+  const tool = window.TOOLS?.[state.view];
+  document.body.dataset.view = state.view;
+  for (const [k, t] of Object.entries(window.TOOLS || {})) { const n = $('#n-' + k); if (n) n.textContent = t.count(all) ?? ''; }
+  $('#title').textContent = tool ? tool.title : {arbs: 'Arbitrage', ev: '+EV bets', mom: 'Momentum', near: 'Low hold', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
+  document.body.classList.toggle('status-view', ['status', 'bets'].includes(state.view) || !!tool?.noTabs);
+  if (tool) {
+    if (el.dataset.mounted !== state.view) { el.innerHTML = tool.mount(); el.dataset.mounted = state.view; }
+    tool.update(el, all, b);
+    return;
+  }
+  el.dataset.mounted = '';
   if (state.view === 'status') { el.innerHTML = statusView(); renderDetail(null); return; }
   if (state.view === 'bets') { el.innerHTML = betsView(); el.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; }); renderDetail(null); return; }
   if (!d.report?.groups) { el.innerHTML = empty('No scan yet', 'Start arbwatch with “python -m arbwatch run”. The board fills in after the first Odds API scan.'); renderDetail(null); return; }
   if (!list.length) {
     const best = b.near[0];
     el.innerHTML = state.view === 'arbs'
-      ? empty('No arbs in the last scan', (best ? `Closest was ${best.title} (${best.market}) at ${pct(best.calc.roi)}. ` : '') + 'Arbs are rare and short-lived. Near misses shows what came close.', best ? 'near' : null)
+      ? empty('No arbs in the last scan', (best ? `Closest was ${best.title} (${best.market}) at ${pct(best.calc.roi)}. ` : '') + 'Arbs are rare and short-lived. Low hold shows what came close.', best ? 'near' : null)
       : state.view === 'mom'
       ? empty('No momentum plays yet', d.report?.previous_scan_at ? `Nothing where FanDuel/DraftKings moved ${(Number(d.report?.momentum_min ?? 0.03) * 100).toFixed(0)}+ points since your last scan while one of your apps kept its old price.` : 'Momentum compares two scans. Press Scan now, wait a few minutes, then press it again (within 30 minutes).')
       : state.view === 'ev'
@@ -174,7 +183,7 @@ function renderList() {
   el.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', c.dataset.id === state.sel));
 }
 function empty(title, text, jump) {
-  return `<div class="empty"><h2>${esc(title)}</h2><p>${esc(text)}</p>${jump ? `<button class="btn" data-jump="${esc(jump)}">See near misses</button>` : ''}</div>`;
+  return `<div class="empty"><h2>${esc(title)}</h2><p>${esc(text)}</p>${jump ? `<button class="btn" data-jump="${esc(jump)}">See low hold</button>` : ''}</div>`;
 }
 
 function renderDetail(g) {
@@ -410,7 +419,7 @@ document.addEventListener('click', e => {
 
 // ---------- events ----------
 function setView(v) {
-  if (!['arbs', 'ev', 'mom', 'near', 'all', 'bets', 'status'].includes(v)) v = 'arbs';
+  if (!['arbs', 'ev', 'mom', 'near', 'all', 'bets', 'status', ...Object.keys(window.TOOLS || {})].includes(v)) v = 'arbs';
   state.view = v;
   if (v === 'bets') loadBets();
   document.querySelectorAll('.nav').forEach(n => n.classList.toggle('on', n.dataset.view === v));

@@ -40,6 +40,8 @@ ev_alerts = false # true: phone alerts for +EV bets too (needs alerts = true). +
 momentum_min = "0.03" # Momentum: FanDuel/DraftKings fair chance moved 3+ points since your last scan while an app kept its old price.
 momentum_window_minutes = 30 # Only compare with a scan this recent. Press Scan now twice, a few minutes apart.
 momentum_alerts = false # true: phone alerts for momentum plays (needs alerts = true). NOT risk-free.
+middle_max_loss = "0.05" # Middles: show pairs whose usual result (one bet wins) costs at most 5% of the stake.
+middle_alerts = false # true: phone alerts for middles (needs alerts = true).
 # [oddsapi.max_stake] # Optional: your own per-venue stake ceiling in dollars (e.g. a ProphetX or
 # Novig account limit). Arbs shrink to fit and the alert says which limit capped them.
 # prophetx = "250"

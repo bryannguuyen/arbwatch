@@ -40,6 +40,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:10px;h
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}.dot.good{background:var(--pos);box-shadow:0 0 0 3px rgba(61,220,151,.18)}.dot.warn{background:var(--warm)}.dot.bad{background:var(--neg)}
 .body{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;padding:0 22px 28px;align-items:start}
 body:not(.has-detail) .body{grid-template-columns:minmax(0,1fr)}
+body[data-view="panel"].has-detail .body{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
 .list{display:flex;flex-direction:column;gap:10px;outline:0}
 .card{display:grid;grid-template-columns:92px minmax(150px,1fr) minmax(330px,1.5fr);gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;cursor:pointer;transition:border-color .15s,background .15s}
 .card:hover{border-color:var(--line2)}
@@ -143,3 +144,38 @@ table.bets td.num{text-align:right;font-variant-numeric:tabular-nums}
 .toast.good{border-color:rgba(61,220,151,.5);color:var(--pos)}.toast.warn{border-color:rgba(242,184,75,.5);color:var(--warm)}
 .toast.hidden{display:none}
 .cap-note{font-size:11.5px;color:var(--warm)}
+.tool{display:flex;flex-direction:column;gap:10px}
+.note{color:var(--sub);font-size:13px;margin:0;line-height:1.5}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips small{color:var(--sub);letter-spacing:.08em;margin-right:4px}
+.chips .sep{width:1px;height:20px;background:var(--line2);margin:0 4px}
+.chip{background:var(--panel2);border:1px solid var(--line2);border-radius:999px;padding:5px 12px;cursor:pointer;color:var(--text);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.chip.on{background:#2d8cf0;border-color:#2d8cf0;color:#fff;font-weight:600}
+.chip.book.on{background:var(--panel);border-color:var(--pos);color:var(--text)}
+.chip.book:not(.on){opacity:.5}
+.chip .vchip{transform:scale(.8)}
+.players{display:flex;flex-wrap:wrap;gap:6px}
+.t-h{font-size:15px;margin:6px 0 0;text-transform:uppercase;font-style:italic;letter-spacing:.02em}.t-h small{font-style:normal;color:var(--sub);text-transform:none;font-weight:400;margin-left:6px}
+.pcard{display:grid;grid-template-columns:1fr auto;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;cursor:pointer}
+.pcard.sel{border-color:#2d8cf0;background:var(--panel2)}
+.pcard b:first-child{display:block;font-size:15px}
+.pline{margin:3px 0;display:flex;align-items:center;gap:6px}
+.pev{text-align:right;display:flex;flex-direction:column;justify-content:center}.pev b{font-size:18px}.pev small{color:var(--sub);font-size:12px}
+.side-over,.side-yes{color:var(--pos);font-weight:600}.side-under,.side-no{color:#f06292;font-weight:600}
+.pos{color:var(--pos)}.neg{color:#f06292}
+.pname{margin:0;font-size:24px;font-style:italic;text-transform:uppercase;letter-spacing:.01em}
+.bestprice{border:1px solid rgba(61,220,151,.45);background:rgba(61,220,151,.07);border-radius:var(--r);padding:12px 14px;margin:10px 0}
+.bestprice small{color:var(--pos);letter-spacing:.1em;font-weight:700}.bestprice p{margin:6px 0}.bestprice .big{font-size:22px;margin-right:8px}
+.pstat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-top:10px;overflow:auto}
+.pstat h3{margin:0;padding:10px 12px;font-style:italic;text-transform:uppercase;font-size:15px}.pstat h3 small{font-style:normal;text-transform:none;color:var(--sub);font-weight:400;margin-left:6px;font-size:12px}
+.ptable{width:100%;border-collapse:collapse;font-size:13px}
+.ptable th{color:var(--sub);font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase;text-align:left;padding:6px 10px;border-top:1px solid var(--line)}
+.ptable td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.ptable .vchip{transform:scale(.8)}.ptable .go{font-size:12px;margin-left:4px}
+.mainline{color:#2d8cf0;font-style:normal;font-size:11px;font-weight:700}
+.bookgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;white-space:normal}
+.book{background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:8px;font-size:12.5px}
+.book div{display:flex;justify-content:space-between;margin-top:3px}.book div span{color:var(--sub)}
+.calcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}.calcs>.note{grid-column:1/-1}
+.calcs .out{margin-top:10px;font-size:14px;line-height:1.6}
+.promo-form{max-width:520px}

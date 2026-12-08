@@ -147,6 +147,19 @@ scan (within `momentum_window_minutes`), a market where the sharp books moved `m
 price is now +EV, shows up under **Momentum**. Free: it reuses the scan's data. Alerts need
 `momentum_alerts = true`.
 
+**+EV panel.** A player-props view: the best +EV props on the board, then a player card with
+every stat and line, the fair Over %, the best Over/Under on your apps and every book's prices.
+Filter by sport, Overs/Unders, long shots and "my books" (saved in the browser).
+
+**Middles.** Over at a lower line plus Under at a higher line (totals, spreads, player props and
+their alternates) on any of your apps. Usually one bet wins and you pay a little; if the result
+lands between the lines both win. `middle_max_loss` (5%) sets how costly a miss can be;
+`middle_alerts = true` sends them to your phone.
+
+**Low hold, promo converter, calculators.** Low hold (formerly Near misses) lists the cheapest
+two-sided markets. The promo converter turns a bonus bet on one app into cash by hedging on
+another. Calculators: no-vig fair odds, EV + Kelly stake, 2-way arb/hedge and an odds converter.
+
 **Bets & bankroll.** Log bets (or press *Log these bets* on a card), settle them, and record
 deposits and withdrawals per app. The page totals your bankroll, realized profit and ROI by
 type, with a progress bar toward a goal. It is self-reported and stays in your local database.
