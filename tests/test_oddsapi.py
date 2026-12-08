@@ -226,6 +226,21 @@ class HttpClient(unittest.TestCase):
         self.assertEqual(data, [{'key': 'basketball_nba'}])
         self.assertEqual(quota, {'remaining': 499, 'used': 1, 'last': 0})
 
+    def test_malformed_reply_is_an_api_error_and_charged(self):
+        for body, headers in ((b'{not json', {}), (b'not gzip', {'Content-Encoding': 'gzip'})):
+            opener = lambda request, timeout, b=body, h=headers: FakeResponse(b, h)
+            with self.subTest(body=body), self.assertRaises(OddsApiError):
+                Client(KEY, opener).get('/v4/sports/x/odds/', {})
+        with tempfile.TemporaryDirectory() as d:
+            calls = []
+            client = Client(KEY, lambda request, timeout: calls.append(1) or FakeResponse(b'{oops', {}))
+            t = OddsTracker(OddsSettings(api_key=KEY, sports=('upcoming',)), Limits(), Path(d), client,
+                            clock=lambda: NOW)
+            t.poll()
+            t.poll()
+            self.assertEqual(len(calls), 1)  # Spaced, not retried on the next poll.
+            self.assertEqual(t.budget.state['credits_today'], 1)
+
     def test_errors_never_include_key(self):
         def opener(request, timeout):
             raise urllib.error.HTTPError(request.full_url, 401, 'no', {}, io.BytesIO(b''))

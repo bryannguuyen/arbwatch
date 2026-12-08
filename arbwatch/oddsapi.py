@@ -284,17 +284,22 @@ class Client:
             raise OddsApiError(f'Odds API HTTP {code}: {hint.get(code, "request failed")}') from None
         except (urllib.error.URLError, OSError) as exc:
             raise OddsApiError(f'Odds API unreachable ({type(exc).__name__})') from None
-        if headers.get('content-encoding') == 'gzip':
-            body = gzip.decompress(body)
-        if len(body) > MAX_BYTES:
-            raise OddsApiError('Odds API response too large')
+        try:
+            if headers.get('content-encoding') == 'gzip':
+                body = gzip.decompress(body)
+            if len(body) > MAX_BYTES:
+                raise OddsApiError('Odds API response too large')
+            data = json.loads(body, parse_float=str, parse_int=str)
+        except (OSError, EOFError, ValueError) as exc:
+            # Raised as OddsApiError so the caller charges and spaces the call.
+            raise OddsApiError(f'Odds API sent a malformed response ({type(exc).__name__})') from None
         quota = {}
         for name in ('x-requests-remaining', 'x-requests-used', 'x-requests-last'):
             try:
                 quota[name.removeprefix('x-requests-')] = int(float(headers[name]))
             except (KeyError, ValueError, TypeError):
                 pass
-        return json.loads(body, parse_float=str, parse_int=str), quota, started, time.time()
+        return data, quota, started, time.time()
 
 
 class Budget:
