@@ -640,7 +640,7 @@ class OddsTracker:
             'alerts_enabled': s.alerts, 'alert_blockers': blockers,
             'budget': self.budget.state,
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,
-            'live_execution': False, 'groups': rows[:200],
+            'live_execution': False, 'groups': rows[:1500],  # Props add hundreds of markets.
         }
         write_status(self.data_dir / 'oddsapi.json', self.report)
         return sorted(arbs, key=lambda a: a.profit, reverse=True)
