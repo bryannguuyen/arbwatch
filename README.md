@@ -208,6 +208,17 @@ Sheets) with running totals. Change the rules under `[paper]` in `config.toml`; 
 **Reset paper bankroll** button starts over. Data lives in `data/paper.db`. Nothing is sent
 to any venue.
 
+Paper cash is evened out across apps every `rebalance_days` (like a weekly
+withdraw-and-deposit), and the page suggests the transfers. Once a day after
+`daily_summary_hour`, `run` sends a short paper summary to your phone.
+
+**Closing line value (CLV).** Bets logged from a card ("Log these bets", or the +EV and
+Steam chaser buttons) remember their market. Every scan before the game starts updates
+the closing price (FanDuel/DraftKings no-vig fair price, else the best price anywhere),
+and **Bets & bankroll** shows how much your odds beat it. Beating the close over many bets
+is the best early sign your +EV bets are real. **Bets & bankroll** also suggests transfers
+when one app's balance runs low.
+
 ## Local dashboard
 
 With `source = "oddsapi"` or `"all"` the dashboard opens on the **arb board** (direct-feed alerts are under `/classic`): arbs and near misses

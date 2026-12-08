@@ -615,13 +615,15 @@ TOOLS.paper = {
       <section class="panel"><h3>Bankroll over time</h3>${paperChart(d)}</section>
       <div class="bets-grid">
         <section class="panel"><h3>Money in each app</h3><table class="bets"><thead><tr><th>App</th><th class="num">Free cash</th><th class="num">In bets</th><th class="num">Total</th></tr></thead><tbody>${venues}</tbody></table>
-          <p class="muted">Same as real life: an arb only fits if both apps have the cash. Move money between apps when one runs low.</p></section>
+          ${d.rebalance?.length ? `<p class="note">Suggested: ${d.rebalance.map(m => `move ${money(Number(m.amount))} from ${esc(venue(m.from).name)} to ${esc(venue(m.to).name)}`).join('; ')}. <button class="btn ghost" data-t="prebal" data-v="1">Do it (paper)</button></p>` : ''}
+          <p class="muted">Same as real life: an arb only fits if both apps have the cash. Paper cash is evened out automatically every ${esc(s.rebalance_days)} days${d.transfers?.length ? ` (last: ${esc(new Date(d.transfers[0].at * 1000).toLocaleDateString())})` : ''}.</p></section>
         <section class="panel"><h3>Rules it follows</h3><ul class="muted rules">
           <li>Up to ${plainPct(s.max_stake_pct)} of the bankroll per arb, never past an app's bet limit</li>
           <li>Skips arbs under ${money(n(s.min_stake))} total</li>
           <li>${plainPct(s.miss_rate)} of arbs are “missed” (price moved before both bets went in)</li>
           <li>${plainPct(s.slippage)} of the stake lost to worse fills</li>
           <li>One position per market; settles ${esc(s.settle_hours)}h after start (or when a Kalshi/Poly market closes)</li>
+          <li>Cash evened out across apps every ${esc(s.rebalance_days)} days</li>
           <li>Change these under <code>[paper]</code> in config.toml</li></ul></section>
       </div>
       <section class="panel"><h3>Paper trades</h3>${rows ? `<table class="bets"><thead><tr><th>When</th><th>Game</th><th>Bets (winner in green)</th><th>Status</th><th class="num">Staked</th><th class="num">Profit</th></tr></thead><tbody>${rows}</tbody></table>`
@@ -629,10 +631,15 @@ TOOLS.paper = {
   },
 };
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-t="prefresh"],[data-t="preset"]');
+  const t = e.target.closest('[data-t="prefresh"],[data-t="preset"],[data-t="prebal"]');
   if (!t) return;
   e.stopPropagation();
   if (t.dataset.t === 'prefresh') return loadPaper();
+  if (t.dataset.t === 'prebal') {
+    try { const r = await post('/api/paper/rebalance', {}); if (r.ok === false) throw new Error(r.reason); PT.data = r; toast('Paper cash evened out', 'good'); }
+    catch (err) { toast(err.message, 'bad'); }
+    return renderList();
+  }
   const bank = Number($('#pt-bank')?.value) || 4000;
   if (!confirm(`Erase all paper trades and start over with $${bank.toLocaleString()}?`)) return;
   try { const r = await post('/api/paper/reset', {bankroll: String(bank)}); if (r.ok === false) throw new Error(r.reason); PT.data = r; PT.bank = bank; toast('Paper bankroll reset', 'good'); }

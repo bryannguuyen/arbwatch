@@ -17,6 +17,7 @@ import math
 import sqlite3
 import time
 
+from .bets import rebalance
 from .models import money
 
 CENT = Decimal('0.01')
@@ -29,6 +30,8 @@ CREATE TABLE IF NOT EXISTS paper_trades (
   settle_at REAL NOT NULL, status TEXT NOT NULL, reason TEXT, cost TEXT NOT NULL,
   slippage TEXT NOT NULL, profit TEXT NOT NULL, legs TEXT NOT NULL, winner INTEGER,
   settled_at REAL);
+CREATE TABLE IF NOT EXISTS paper_transfers (
+  id INTEGER PRIMARY KEY, at REAL NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, amount TEXT NOT NULL);
 """
 
 
@@ -42,6 +45,8 @@ class PaperSettings:
     slippage: Decimal = Decimal('0.005')  # Lost per placed arb (worse fills), share of stake.
     miss_rate: Decimal = Decimal('0.15')  # Share of arbs gone before you get both bets in.
     settle_hours: float = 3  # Game start + this = settled.
+    rebalance_days: float = 7  # Even out cash across apps this often, like a weekly transfer. 0 = never.
+    daily_summary_hour: int = 22  # Local hour for a once-a-day phone summary while `run` goes. -1 = off.
 
 
 def load_settings(raw) -> PaperSettings:
@@ -67,9 +72,16 @@ def load_settings(raw) -> PaperSettings:
     hours = raw.get('settle_hours', d.settle_hours)
     if type(hours) not in (int, float) or not math.isfinite(hours) or not 0.5 <= hours <= 48:
         raise ValueError('paper.settle_hours must be from 0.5 to 48')
+    days = raw.get('rebalance_days', d.rebalance_days)
+    if type(days) not in (int, float) or not math.isfinite(days) or not 0 <= days <= 90:
+        raise ValueError('paper.rebalance_days must be from 0 (never) to 90')
+    hour = raw.get('daily_summary_hour', d.daily_summary_hour)
+    if type(hour) is not int or not -1 <= hour <= 23:
+        raise ValueError('paper.daily_summary_hour must be a whole hour 0-23, or -1 for off')
     return PaperSettings(enabled, dec('bankroll', '100', '10000000'), tuple(venues),
                          dec('max_stake_pct', '0.005', '1'), dec('min_stake', '1', '100000'),
-                         dec('slippage', '0', '0.05'), dec('miss_rate', '0', '0.9'), float(hours))
+                         dec('slippage', '0', '0.05'), dec('miss_rate', '0', '0.9'), float(hours),
+                         float(days), hour)
 
 
 def _unit(*parts) -> float:
@@ -130,6 +142,7 @@ class Paper:
         with self.db:
             self.db.execute('DELETE FROM paper_trades')
             self.db.execute('DELETE FROM paper_meta')
+            self.db.execute('DELETE FROM paper_transfers')
             self.db.executemany('INSERT INTO paper_meta VALUES (?,?)', [
                 ('bankroll', str(bankroll)), ('started_at', str(self.clock())),
                 ('venues', json.dumps(list(self.settings.venues)))])
@@ -157,7 +170,58 @@ class Paper:
                     locked[leg['venue']] += stake
                 elif i == t['winner']:
                     cash[leg['venue']] += Decimal(leg['payout']) - Decimal(t['slippage'])
+        for src, dst, amount in self.db.execute('SELECT src,dst,amount FROM paper_transfers'):
+            if src in cash and dst in cash:
+                cash[src] -= Decimal(amount)
+                cash[dst] += Decimal(amount)
         return cash, locked
+
+    def daily_digest(self, now: float | None = None) -> str | None:
+        """Once a day after daily_summary_hour (local time): a short text for the phone."""
+        now = self.clock() if now is None else now
+        hour = self.settings.daily_summary_hour
+        local = datetime.fromtimestamp(now, timezone.utc).astimezone()
+        today = local.strftime('%Y-%m-%d')
+        if not self.settings.enabled or hour < 0 or local.hour < hour or self.meta('digest_day') == today:
+            return None
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO paper_meta VALUES ('digest_day', ?)", (today,))
+        s = self.summary(now)
+        day = next((x for x in s['series'] if x['day'] == today), None)
+        made_today = Decimal(day['profit']) if day else Decimal(0)
+        placed_today = sum(1 for t in s['trades'] if t['status'] in ('open', 'settled') and
+                           datetime.fromtimestamp(t['created_at'], timezone.utc).astimezone().strftime('%Y-%m-%d') == today)
+        sign = lambda v: ('+' if v >= 0 else '-') + f'${abs(v):,.2f}'
+        lines = [f"Paper today: {sign(made_today)} settled, {placed_today} new arb{'s' if placed_today != 1 else ''}.",
+                 f"Bankroll ${Decimal(s['bankroll']):,.2f} (started ${Decimal(s['start_bankroll']):,.2f}), "
+                 f"{sign(Decimal(s['realized_profit']))} total, about {sign(Decimal(s['projected_30_days']))} per 30 days.",
+                 f"{s['counts']['open']} open, {s['counts']['missed']} missed. Fake money; nothing was bet."]
+        if s['rebalance']:
+            m = s['rebalance'][0]
+            lines.append(f"Cash is uneven: e.g. move ${m['amount']} from {m['from']} to {m['to']}.")
+        return '\n'.join(lines)
+
+    def transfers(self):
+        return [dict(r) for r in self.db.execute('SELECT * FROM paper_transfers ORDER BY at DESC, id DESC LIMIT 100')]
+
+    def rebalance(self, now: float | None = None) -> list:
+        """Move paper cash so every app holds an even share again (like withdrawing and re-depositing)."""
+        now = self.clock() if now is None else now
+        cash, _ = self.balances()
+        moves = rebalance({k: max(Decimal(0), v) for k, v in cash.items()})
+        with self.db:
+            self.db.executemany('INSERT INTO paper_transfers (at, src, dst, amount) VALUES (?,?,?,?)',
+                                [(now, m['from'], m['to'], m['amount']) for m in moves])
+            self.db.execute("INSERT OR REPLACE INTO paper_meta VALUES ('rebalanced_at', ?)", (str(now),))
+        return moves
+
+    def _auto_rebalance(self, now: float):
+        days = self.settings.rebalance_days
+        if days <= 0:
+            return
+        last = float(self.meta('rebalanced_at') or self.meta('started_at') or now)
+        if now - last >= days * 86400:
+            self.rebalance(now)
 
     # ---------- placing ----------
     def record(self, items, now: float | None = None) -> list[dict]:
@@ -165,6 +229,7 @@ class Paper:
             return []
         now = self.clock() if now is None else now
         self.settle(now)
+        self._auto_rebalance(now)
         placed = []
         for item in items:
             try:
@@ -272,6 +337,8 @@ class Paper:
             'counts': {'placed': count('open') + count('settled'), 'open': count('open'), 'settled': count('settled'),
                        'missed': count('missed'), 'skipped': count('skipped')},
             'venues': {v: {'cash': str(cash[v]), 'locked': str(locked[v])} for v in cash},
+            'rebalance': rebalance({k: max(Decimal(0), v) for k, v in cash.items()}),
+            'transfers': self.transfers(),
             'series': series, 'settings': {k: str(v) for k, v in self.settings.__dict__.items()},
             'trades': [{**t, 'legs': t['legs']} for t in rows[-300:]][::-1],
         }

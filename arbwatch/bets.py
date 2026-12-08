@@ -59,7 +59,14 @@ def validate_bet(raw, now=None):
         raise ValueError('Expected a bet')
     bet = {'event': _text(raw, 'event', 200, True), 'market': _text(raw, 'market', 200),
            'pick': _text(raw, 'pick', 200, True), 'group': _text(raw, 'group', 60),
-           'notes': _text(raw, 'notes', 1000), 'placed_at': _when(raw, 'placed_at', now)}
+           'notes': _text(raw, 'notes', 1000), 'placed_at': _when(raw, 'placed_at', now),
+           # Links a bet to an Odds API market so the closing line can be tracked (optional).
+           'market_ref': _text(raw, 'market_ref', 300), 'outcome': _text(raw, 'outcome', 200)}
+    starts = raw.get('commence_at')
+    bet['commence_at'] = float(starts) if isinstance(starts, (int, float)) and 0 < starts < 1e11 else None
+    for key in ('close_odds', 'close_source', 'close_at'):  # Written by track_closing, kept on edits.
+        if raw.get(key) not in (None, ''):
+            bet[key] = raw[key] if key != 'close_odds' else str(money(raw[key]))
     for key, allowed in (('venue', VENUES), ('kind', KINDS), ('status', STATUSES)):
         if raw.get(key) not in allowed:
             raise ValueError(f'Invalid {key}')
@@ -141,6 +148,7 @@ def summary(bets: list, transactions: list) -> dict:
             out_venues[name] = {**{k: str(x) for k, x in v.items()}, 'balance': str(balance)}
         total += balance
     realized = sum((k['profit'] for k in kinds.values()), Decimal(0))
+    clvs = [c for c in (clv(b) for b in bets) if c is not None]
     settled_stake = sum((k['staked'] for k in kinds.values()), Decimal(0))
     open_stake = sum((v['open'] for v in venues.values()), Decimal(0))
     return {
@@ -148,6 +156,9 @@ def summary(bets: list, transactions: list) -> dict:
         'bankroll': str(total + open_stake),  # Cash plus money tied up in open bets.
         'realized_profit': str(realized),
         'roi': None if not settled_stake else str(round(realized / settled_stake, 4)),
+        'clv': {'bets': len(clvs), 'average': str(round(sum(clvs) / len(clvs), 4)) if clvs else None,
+                'beat_close': sum(c > 0 for c in clvs)},
+        'rebalance': rebalance({n: money(v['balance']) for n, v in out_venues.items() if n != 'other'}),
         'by_kind': {k: {**v, 'staked': str(v['staked']), 'profit': str(v['profit'])}
                     for k, v in kinds.items() if v['bets']},
         'note': 'Self-reported; not reconciled with any venue account.',
@@ -165,6 +176,8 @@ class Ledger:
         for b in bets:
             p = profit(b['payload'])
             b['profit'] = None if p is None else str(p)
+            c = clv(b['payload'])
+            b['clv'] = None if c is None else str(c)
         txs = [dict(id=r[0], payload=json.loads(r[1])) for r in self.db.execute(
             'SELECT id,payload FROM bankroll WHERE archived=0 ORDER BY id DESC')]
         live = bets if not archived else [dict(payload=json.loads(r[0])) for r in self.db.execute(
@@ -204,3 +217,74 @@ class Ledger:
             if not self.db.execute('UPDATE bankroll SET archived=1 WHERE id=? AND archived=0', (oid,)).rowcount:
                 raise ValueError('Transaction not found')
         return {'ok': True}
+
+
+def rebalance(cash: dict, min_move=Decimal('25')) -> list:
+    """Transfers that bring every app back to an even share of the cash (fewest moves first)."""
+    cash = {k: money(v) for k, v in cash.items()}
+    if len(cash) < 2:
+        return []
+    target = (sum(cash.values()) / len(cash)).quantize(Decimal('0.01'))
+    give = sorted(((v - target, k) for k, v in cash.items() if v - target >= min_move), reverse=True)
+    need = sorted(((target - v, k) for k, v in cash.items() if target - v >= min_move), reverse=True)
+    moves, give, need = [], [list(x) for x in give], [list(x) for x in need]
+    while give and need:
+        amount = min(give[0][0], need[0][0]).quantize(Decimal('1'))
+        if amount >= min_move:
+            moves.append({'from': give[0][1], 'to': need[0][1], 'amount': str(amount)})
+        give[0][0] -= amount
+        need[0][0] -= amount
+        if give[0][0] < min_move:
+            give.pop(0)
+        if need and need[0][0] < min_move:
+            need.pop(0)
+    return moves
+
+
+def closing_price(group: dict, outcome: str):
+    """Fair odds (no-vig FanDuel/DraftKings) for an outcome, else the best price anywhere."""
+    p = (group.get('fair_probability') or {}).get(outcome)
+    try:
+        if p is not None and Decimal('0') < Decimal(str(p)) < 1:
+            return (1 / Decimal(str(p))).quantize(Decimal('0.0001')), 'fair'
+    except ArithmeticError:
+        pass
+    best = [Decimal(str(q['odds'])) for q in group.get('quotes', []) if q.get('outcome') == outcome
+            and q.get('odds') not in (None, '')]
+    return (max(best), 'best') if best else (None, None)
+
+
+def clv(bet) -> Decimal | None:
+    """Closing line value: how much better your odds were than the closing price."""
+    if not bet.get('close_odds'):
+        return None
+    return (money(bet['odds']) / money(bet['close_odds']) - 1).quantize(Decimal('0.0001'))
+
+
+def track_closing(db_path, groups, now=None) -> int:
+    """After each scan: store the latest pre-game price for linked bets. The last one before
+    the game starts is the closing line. Returns how many bets were updated."""
+    import sqlite3
+    from contextlib import closing
+    now = time.time() if now is None else now
+    by_ref = {f"{g.get('event_id')}|{g.get('market')}": g for g in groups or [] if isinstance(g, dict)}
+    if not by_ref:
+        return 0
+    changed = 0
+    with closing(sqlite3.connect(db_path, timeout=3)) as db:
+        initialize(db)
+        rows = db.execute('SELECT id,payload FROM bets WHERE archived=0').fetchall()
+        with db:
+            for oid, raw in rows:
+                bet = json.loads(raw)
+                g = by_ref.get(bet.get('market_ref') or '')
+                starts = bet.get('commence_at') or (g or {}).get('commence_at')
+                if not g or not bet.get('outcome') or (starts and now >= float(starts)):
+                    continue
+                price, source = closing_price(g, bet['outcome'])
+                if price is None:
+                    continue
+                bet.update(close_odds=str(price), close_source=source, close_at=now)
+                db.execute('UPDATE bets SET payload=? WHERE id=?', (json.dumps(bet), oid))
+                changed += 1
+    return changed

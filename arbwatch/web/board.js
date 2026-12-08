@@ -27,7 +27,8 @@ try { state.fmt = localStorage.getItem('aw-fmt') || 'us'; state.stake = Number(l
 // ---------- number helpers (display only; the scanner does the real math in Decimal) ----------
 const money = (v, signed) => {
   if (v == null || !isFinite(v)) return '—';
-  const s = Math.abs(v).toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: Math.abs(v) < 100 ? 2 : 0, maximumFractionDigits: 2});
+  const whole = Number.isInteger(Math.round(Math.abs(v) * 100) / 100), d = Math.abs(v) < 100 || !whole ? 2 : 0;
+  const s = Math.abs(v).toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: d, maximumFractionDigits: d});
   return (signed && v > 0 ? '+' : v < 0 ? '−' : '') + s;
 };
 const pct = (v, signed = true) => v == null || !isFinite(v) ? '—' : (signed && v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toFixed(2) + '%';
@@ -358,23 +359,25 @@ function betsView() {
     <label>When<input name="at" type="datetime-local" value="${nowLocal()}"></label>
     <label class="wide">Note<input name="note" maxlength="300"></label>
     <button class="btn" type="submit">Save</button></form>`;
-  const rows = b.bets.map(x => { const p = x.payload; return `<tr><td>${esc(new Date(p.placed_at).toLocaleDateString())}</td><td>${esc(p.event)}<br><small class="muted">${esc(p.market)} · ${esc(p.pick)}${p.group ? ' · ' + esc(p.group) : ''}</small></td><td>${chip(p.venue)}</td><td>${esc(KIND_NAMES[p.kind])}</td><td class="num">${esc(odds(p.odds))}</td><td class="num">${money(Number(p.stake))}</td><td>${p.status === 'open' ? ['won', 'lost', 'void'].map(st => `<button class="mini" data-settle="${st}" data-id="${x.id}">${cap(st)}</button>`).join('') : esc(cap(p.status.replace('_', ' ')))}</td><td class="num ${Number(x.profit) >= 0 ? 'pos' : 'neg'}">${x.profit == null ? '—' : money(Number(x.profit), true)}</td></tr>`; }).join('');
+  const rows = b.bets.map(x => { const p = x.payload; return `<tr><td>${esc(new Date(p.placed_at).toLocaleDateString())}</td><td>${esc(p.event)}<br><small class="muted">${esc(p.market)} · ${esc(p.pick)}${p.group ? ' · ' + esc(p.group) : ''}</small></td><td>${chip(p.venue)}</td><td>${esc(KIND_NAMES[p.kind])}</td><td class="num">${esc(odds(p.odds))}</td><td class="num">${money(Number(p.stake))}</td><td>${p.status === 'open' ? ['won', 'lost', 'void'].map(st => `<button class="mini" data-settle="${st}" data-id="${x.id}">${cap(st)}</button>`).join('') : esc(cap(p.status.replace('_', ' ')))}</td><td class="num ${x.clv == null ? 'muted' : Number(x.clv) >= 0 ? 'pos' : 'neg'}" title="${p.close_odds ? 'Closing price ' + esc(odds(p.close_odds)) + (p.close_source === 'fair' ? ' (FanDuel/DraftKings no-vig fair)' : ' (best price)') : 'Log bets from a card to track the closing line'}">${x.clv == null ? '—' : (Number(x.clv) >= 0 ? '+' : '') + (Number(x.clv) * 100).toFixed(1) + '%'}</td><td class="num ${Number(x.profit) >= 0 ? 'pos' : 'neg'}">${x.profit == null ? '—' : money(Number(x.profit), true)}</td></tr>`; }).join('');
   return `<div class="status">
    <div class="tiles">
     ${tile('Bankroll', money(bank), 'Cash in apps + money in open bets')}
     ${tile('Realized profit', money(pnl, true), s.roi == null ? 'No settled bets yet' : `ROI ${pct(Number(s.roi))} on settled bets`, pnl >= 0 ? 'pos' : 'neg')}
     ${tile('In open bets', money(Number(s.open_stake)), 'Not settled yet')}
+    ${tile('Closing line value', s.clv?.average == null ? '—' : (Number(s.clv.average) >= 0 ? '+' : '') + (Number(s.clv.average) * 100).toFixed(1) + '%', s.clv?.bets ? `Beat the close on ${s.clv.beat_close} of ${s.clv.bets} bets` : 'Shows once a logged bet sees a scan before its game', Number(s.clv?.average) >= 0 ? 'pos' : 'neg')}
     <div class="tile"><small>Goal</small><b>${Math.round(frac * 100)}%</b><div class="goal"><i data-w="${(frac * 100).toFixed(1)}"></i></div><span>${money(bank)} of <button class="mini" id="set-goal">${money(g)}</button></span></div>
    </div>
    <div class="bets-grid">
     <section class="panel"><h3>Log a bet</h3>${betForm}</section>
     <section class="panel"><h3>Deposits &amp; withdrawals</h3>${txForm}
+     ${s.rebalance?.length ? `<p class="note">To even out your apps: ${s.rebalance.map(m => `move ${money(Number(m.amount))} from ${esc(venue(m.from).name)} to ${esc(venue(m.to).name)}`).join('; ')}.</p>` : ''}
      ${venues.length ? `<table class="bets"><thead><tr><th>App</th><th class="num">Deposited</th><th class="num">Balance</th></tr></thead><tbody>${venues.map(([v, x]) => `<tr><td>${chip(v)} ${esc(venue(v).name)}</td><td class="num">${money(Number(x.deposits) - Number(x.withdrawals))}</td><td class="num">${money(Number(x.balance))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Add your deposits so balances per app add up.</p>'}
      ${b.transactions.length ? `<details><summary class="muted">History (${b.transactions.length})</summary><table class="bets">${b.transactions.map(t => `<tr><td>${esc(new Date(t.payload.at).toLocaleDateString())}</td><td>${esc(venue(t.payload.venue).name)}</td><td>${esc(t.payload.kind)}</td><td class="num">${money(Number(t.payload.amount))}</td><td><button class="mini" data-rm-tx="${t.id}">Remove</button></td></tr>`).join('')}</table></details>` : ''}
     </section>
    </div>
    ${kinds.length ? `<section class="panel"><h3>Results by type</h3><table class="bets"><thead><tr><th>Type</th><th class="num">Bets</th><th class="num">Settled</th><th class="num">Won</th><th class="num">Profit</th></tr></thead><tbody>${kinds.map(([k, x]) => `<tr><td>${esc(KIND_NAMES[k])}</td><td class="num">${x.bets}</td><td class="num">${x.settled}</td><td class="num">${x.won}</td><td class="num ${Number(x.profit) >= 0 ? 'pos' : 'neg'}">${money(Number(x.profit), true)}</td></tr>`).join('')}</tbody></table></section>` : ''}
-   <section class="panel"><h3>Your bets</h3>${rows ? `<table class="bets"><thead><tr><th>Date</th><th>Bet</th><th>App</th><th>Type</th><th class="num">Odds</th><th class="num">Stake</th><th>Result</th><th class="num">Profit</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">No bets yet. Use “Log these bets” on an arb, or the form above.</p>'}</section>
+   <section class="panel"><h3>Your bets</h3>${rows ? `<table class="bets"><thead><tr><th>Date</th><th>Bet</th><th>App</th><th>Type</th><th class="num">Odds</th><th class="num">Stake</th><th>Result</th><th class="num" title="Closing line value: your odds vs the last price before the game started">CLV</th><th class="num">Profit</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">No bets yet. Use “Log these bets” on an arb, or the form above.</p>'}</section>
    <p class="note">${esc(s.note)} Stored only on this Mac.</p>
   </div>`;
 }
@@ -382,14 +385,15 @@ function prefill(id, mode) {
   const g = rows().find(r => r.id === id);
   if (!g) return;
   const group = 'arb-' + Date.now().toString(36);
+  const ref = o => ({market_ref: g.event_id + '|' + g.market, outcome: o, commence_at: g.commence_at});  // for closing-line value
   if (mode === 'arb' && g.calc) {
     const [first, ...rest] = g.calc.legs;
-    state.prefill = {event: g.title, market: g.market, pick: first.outcome, venue: BET_VENUES.includes(first.venue) ? first.venue : 'other', kind: 'arb', odds: Number(first.odds).toFixed(3), stake: first.stake.toFixed(2), group,
+    state.prefill = {event: g.title, market: g.market, pick: first.outcome, venue: BET_VENUES.includes(first.venue) ? first.venue : 'other', kind: 'arb', odds: Number(first.odds).toFixed(3), stake: first.stake.toFixed(2), group, ...ref(first.outcome),
       more: 'Other legs: ' + rest.map(l => `${l.outcome} at ${venue(l.venue).name}, odds ${Number(l.odds).toFixed(3)}, stake ${money(l.stake)}`).join('; ') + '. Save this leg, then the form refills with the next one.'};
-    state.pendingLegs = rest.map(l => ({event: g.title, market: g.market, pick: l.outcome, venue: BET_VENUES.includes(l.venue) ? l.venue : 'other', kind: 'arb', odds: Number(l.odds).toFixed(3), stake: l.stake.toFixed(2), group}));
+    state.pendingLegs = rest.map(l => ({event: g.title, market: g.market, pick: l.outcome, venue: BET_VENUES.includes(l.venue) ? l.venue : 'other', kind: 'arb', odds: Number(l.odds).toFixed(3), stake: l.stake.toFixed(2), group, ...ref(l.outcome)}));
   } else if ((mode === 'momentum' ? g.momentum : g.ev)?.length) {
     const b = (mode === 'momentum' ? g.momentum : g.ev)[0];
-    state.prefill = {event: g.title, market: g.market, pick: b.outcome, venue: BET_VENUES.includes(b.venue) ? b.venue : 'other', kind: mode, odds: Number(b.odds).toFixed(3), stake: evStake(b).toFixed(2)};
+    state.prefill = {event: g.title, market: g.market, pick: b.outcome, venue: BET_VENUES.includes(b.venue) ? b.venue : 'other', kind: mode, odds: Number(b.odds).toFixed(3), stake: evStake(b).toFixed(2), ...ref(b.outcome)};
     state.pendingLegs = [];
   }
   $('.nav[data-view="bets"]').click();
@@ -408,7 +412,8 @@ document.addEventListener('submit', async e => {
   const data = Object.fromEntries(new FormData(f).entries());
   try {
     if (f.id === 'bet-form') {
-      await post('/api/bets', {...data, placed_at: toIso(data.placed_at), status: 'open'});
+      const pre = state.prefill || {}, link = pre.market_ref ? {market_ref: pre.market_ref, outcome: pre.outcome, commence_at: pre.commence_at} : {};
+      await post('/api/bets', {...data, ...link, placed_at: toIso(data.placed_at), status: 'open'});
       state.prefill = state.pendingLegs?.length ? {...state.pendingLegs.shift(), more: state.pendingLegs.length ? 'One more leg after this one.' : ''} : null;
     } else {
       await post('/api/bankroll', {...data, at: toIso(data.at)});

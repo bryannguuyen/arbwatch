@@ -153,6 +153,7 @@ class Application:
                 return {'ok': False, 'reason': reasons.get(why, why or 'Scan skipped')}
             r = tracker.report
             paper_new = self.paper('record', getattr(tracker, 'paper_candidates', []))
+            self.track_closing(r.get('groups'))
             return {'ok': True, 'arbs_found': r.get('arbs_found', 0),
                     'paper_trades': len(paper_new) if isinstance(paper_new, list) else 0, 'markets': r.get('markets_received', 0),
                     'alerts_sent': self.alert(arbs),
@@ -240,6 +241,14 @@ class Application:
         return {'days': days, 'daily': daily, 'alerts': alerts, 'blockers': dict(blockers.most_common()),
                 'followups': checks, 'trend': trend, 'timezone': 'UTC',
                 'sampling_note': 'Follow-ups use the next scan after 5/15/30 seconds; actual delays vary. Quotes do not prove fills.'}
+
+    def track_closing(self, groups):
+        """Update closing-line prices on logged bets after a scan. Never fails the scan."""
+        from .bets import track_closing
+        try:
+            return track_closing(self.path, groups)
+        except (OSError, sqlite3.Error, ValueError, ArithmeticError, TypeError, KeyError):
+            return 0
 
     def ledger(self, fn, *args):
         from .bets import Ledger
@@ -404,6 +413,9 @@ def make_server(cfg, port=8765):
                     result = app.whales(raw)
                 elif path == '/api/paper/reset':
                     result = app.paper('reset', raw)
+                elif path == '/api/paper/rebalance':
+                    moved = app.paper('rebalance')
+                    result = app.paper('summary') if isinstance(moved, list) else moved
                 elif path == '/api/bets':
                     result = app.ledger('save_bet', raw)
                 elif path.startswith('/api/bets/'):

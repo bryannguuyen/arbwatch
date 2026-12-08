@@ -77,6 +77,28 @@ def run(cfg, once=False):
                     logger.info('PAPER_TRADE %s', json.dumps(r))
             except (OSError, sqlite3.Error, ValueError, ArithmeticError) as exc:
                 logger.warning('Paper trade failed (%s)', type(exc).__name__)
+        def paper_digest():
+            if paper is None or cfg.role != 'primary' or not cfg.ntfy_url:
+                return
+            try:
+                text = paper.daily_digest()
+                if text:
+                    from .notify import publish
+                    publish(cfg.ntfy_url, cfg.ntfy_token_env, text,
+                            {'Title': 'Arbwatch paper trading: daily summary', 'Priority': 'low'},
+                            auth_mode=cfg.ntfy_auth_mode)
+                    logger.info('PAPER_DIGEST sent')
+            except (OSError, sqlite3.Error, ValueError, ArithmeticError, RuntimeError) as exc:
+                logger.warning('Paper daily summary failed (%s)', type(exc).__name__)
+
+        def closing_take(groups):
+            from .bets import track_closing
+            try:
+                n = track_closing(cfg.data_dir / "arbwatch.db", groups)
+                if n:
+                    logger.info('CLOSING_LINE updated %d logged bet(s)', n)
+            except (OSError, sqlite3.Error, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+                logger.warning('Closing-line update failed (%s)', type(exc).__name__)
         if cfg.source in ('oddsapi', 'all'):
             from .oddsapi import OddsTracker
             odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
@@ -105,6 +127,7 @@ def run(cfg, once=False):
         try:
             while not stop.is_set():
                 now = time.time()
+                paper_digest()
                 odds_status = None
                 if odds is not None and live is not None:
                     # source = "all": the Odds API scan (every venue, budget-spaced) runs
@@ -113,6 +136,7 @@ def run(cfg, once=False):
                         odds_status = odds_cycle(cfg, odds, store, deliver, logger)
                         if odds.fresh:
                             paper_take(getattr(odds, 'paper_candidates', []))
+                            closing_take(odds.report.get('groups'))
                     except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                         logger.warning('Odds API step failed (%s)', type(exc).__name__)
                         odds_status = {'state': 'degraded', 'error': type(exc).__name__}
@@ -121,6 +145,7 @@ def run(cfg, once=False):
                         status = odds_cycle(cfg, odds, store, deliver, logger)
                         if odds.fresh:
                             paper_take(getattr(odds, 'paper_candidates', []))
+                            closing_take(odds.report.get('groups'))
                         status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                         write_status(cfg.data_dir / "status.json", status)
                         if once:

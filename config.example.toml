@@ -67,6 +67,8 @@ min_stake = "20"       # skip arbs smaller than this after sizing
 slippage = "0.005"     # share of each arb's stake lost to worse fills
 miss_rate = "0.15"     # share of arbs "missed" because the price moved first
 settle_hours = 3       # Odds API arbs settle this long after game start
+rebalance_days = 7     # even out paper cash across apps this often (0 = never)
+daily_summary_hour = 22 # local hour for a once-a-day phone summary while `run` goes (-1 = off)
 
 [notifications]
 ntfy_url = "" # HTTPS private-topic URL, e.g. https://ntfy.sh/YOUR_PRIVATE_TOPIC
