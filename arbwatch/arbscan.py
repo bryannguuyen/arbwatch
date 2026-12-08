@@ -446,3 +446,152 @@ def fair_probabilities(group: MarketGroup, venues, now: float, max_age: float) -
 
 def parse_limit(value) -> Decimal | None:
     return None if value is None else money(value)
+
+
+# ---------- Middles ----------
+# Two bets on different lines of one number (a total, a player stat, or the home
+# team's winning margin): Over/home at the lower line and Under/away at the higher
+# one. If the result lands between the lines, both bets win.
+
+def _number(text: str) -> Decimal | None:
+    try:
+        value = money(text.rsplit(' ', 1)[-1])
+    except (ValueError, IndexError):
+        return None
+    return value if value.is_finite() else None
+
+
+def middle_sides(group: MarketGroup):
+    """(subject key, [(direction, threshold, outcome)]) for over/under and spread groups.
+    direction '>' wins when the number is above threshold; '<' when below."""
+    if 'spreads' in group.market:
+        home = group.title.split(' @ ', 1)[-1]
+        h = _number(group.line)
+        if h is None or h == 0 or len(group.outcomes) != 2:
+            return None, []
+        sides = []
+        for o in group.outcomes:
+            # Home at home-line h wins when margin > -h; away wins when margin < -h.
+            sides.append(('>' if o.startswith(home + ' ') else '<', -h, o))
+        if sorted(s[0] for s in sides) != ['<', '>']:
+            return None, []
+        base = group.market.replace('alternate_', '').replace('_alternate', '')
+        return (group.event_id, base, 'margin'), sides
+    sides, subject = [], None
+    for o in group.outcomes:
+        words = o.split(' ')
+        if 'Over' in words or 'Under' in words:
+            i = words.index('Over') if 'Over' in words else words.index('Under')
+            t = _number(o)
+            if t is None:
+                return None, []
+            sides.append(('>' if words[i] == 'Over' else '<', t, o))
+            subject = ' '.join(words[:i])
+    if sorted(s[0] for s in sides) != ['<', '>']:
+        return None, []
+    base = group.market.replace('alternate_', '').replace('_alternate', '')
+    return (group.event_id, base, subject), sides
+
+
+@dataclass(frozen=True)
+class Middle:
+    group_low: MarketGroup  # Has the '>' leg (Over / home side).
+    group_high: MarketGroup  # Has the '<' leg (Under / away side).
+    low: Leg
+    high: Leg
+    low_line: Decimal
+    high_line: Decimal
+    max_quote_age_seconds: float
+
+    @property
+    def cost(self):
+        return self.low.stake + self.high.stake
+
+    @property
+    def miss(self):
+        """Result when only one bet wins (the worse of the two)."""
+        return min(self.low.payout, self.high.payout) - self.cost
+
+    @property
+    def hit(self):
+        return self.low.payout + self.high.payout - self.cost
+
+    @property
+    def gap(self):
+        return self.high_line - self.low_line
+
+    @property
+    def profit(self):  # Used for dedup ordering; the middle's upside.
+        return self.hit
+
+    @property
+    def key(self):
+        identity = ['middle', self.group_low.event_id, self.group_low.market, self.group_low.line,
+                    self.group_high.market, self.group_high.line, self.low.quote.venue,
+                    self.high.quote.venue, self.low.quote.outcome, self.high.quote.outcome]
+        return 'odds:mid:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+    def window(self):
+        g = self.group_low
+        if 'spreads' in g.market:
+            home = g.title.split(' @ ', 1)[-1]
+            return f'{home} margin between {self.low_line} and {self.high_line}'
+        return f'result between {self.low_line} and {self.high_line}'
+
+    def payload(self):
+        g = self.group_low
+        leg = lambda l: {'venue': l.quote.venue, 'outcome': l.quote.outcome, 'odds': str(l.quote.odds),
+                         'effective_odds': str(round(l.effective_odds, 6)), 'stake': str(l.stake),
+                         'payout': str(l.payout.quantize(CENT)), 'url': l.quote.url}
+        return {
+            'kind': 'ODDS_MIDDLE', 'source': 'the_odds_api', 'event_id': g.event_id, 'sport': g.sport,
+            'title': g.title, 'commence_at': g.commence_at, 'market': g.market,
+            'label': g.label.rsplit(' ', 1)[0] if g.line else g.label,
+            'low_line': str(self.low_line), 'high_line': str(self.high_line), 'gap': str(self.gap),
+            'window': self.window(), 'legs': [leg(self.low), leg(self.high)],
+            'cost': str(self.cost), 'miss': str(self.miss.quantize(CENT)), 'hit': str(self.hit.quantize(CENT)),
+            'miss_roi': str(round(self.miss / self.cost, 6)), 'guaranteed': self.miss >= 0,
+            'push_possible': self.low_line % 1 == 0 or self.high_line % 1 == 0,
+            'leg_observed_at': [self.low.quote.observed_at, self.high.quote.observed_at],
+            'max_age_seconds': self.max_quote_age_seconds,
+            'assumption': ('Both bets fill at these prices. Usually one wins and one loses (the "miss" '
+                           'result); both win only if the result lands between the lines. No orders placed'),
+        }
+
+
+def find_middles(groups, settings: Settings, max_cost: Decimal, now: float,
+                 max_loss: Decimal = Decimal('0.05'), limit: int = 300) -> list[Middle]:
+    """Middles whose miss result loses at most max_loss of the stake (0.05 = 5%)."""
+    by_subject = {}
+    for g in groups:
+        if not g.shape_ok or (now >= g.commence_at and not settings.include_live):
+            continue
+        subject, sides = middle_sides(g)
+        if not subject:
+            continue
+        best = best_quotes(g, settings, now)
+        for direction, threshold, outcome in sides:
+            if outcome in best:
+                q, e = best[outcome]
+                by_subject.setdefault(subject, {'>': [], '<': []})[direction].append((threshold, q, e, g))
+    found = []
+    for sides in by_subject.values():
+        for a, qa, ea, ga in sides['>']:
+            for b, qb, eb, gb in sides['<']:
+                if b <= a:
+                    continue
+                implied = 1 / ea + 1 / eb
+                budget = max_cost
+                for q, e in ((qa, ea), (qb, eb)):
+                    lim = settings.limit_for(q)
+                    if lim is not None and lim * e * implied < budget:
+                        budget = lim * e * implied
+                low = Leg(qa, ea, (budget / (ea * implied)).quantize(CENT, ROUND_FLOOR))
+                high = Leg(qb, eb, (budget / (eb * implied)).quantize(CENT, ROUND_FLOOR))
+                if low.stake <= 0 or high.stake <= 0:
+                    continue
+                m = Middle(ga, gb, low, high, a, b, settings.max_quote_age_seconds)
+                if m.miss >= -max_loss * m.cost:
+                    found.append(m)
+    found.sort(key=lambda m: (m.miss / m.cost + m.gap / 20), reverse=True)
+    return found[:limit]

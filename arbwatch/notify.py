@@ -104,7 +104,33 @@ def momentum_message(payload: dict) -> tuple[str, dict]:
     return '\n'.join(lines), headers
 
 
+def middle_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    miss, hit = money(payload['miss']), money(payload['hit'])
+    lines = [f"Middle {payload['gap']} pts | {payload['title']} | {payload['label']} | starts {start}"]
+    actions = []
+    for leg in payload['legs']:
+        venue = NAMES.get(leg['venue'], leg['venue'])
+        lines.append(f"Bet ${money(leg['stake']):.2f} on {leg['outcome']} at {venue} (odds {money(leg['odds']):.3f})")
+        url = safe_link(leg['venue'], leg.get('url'))
+        if url:
+            actions.append({'action': 'view', 'label': f'Open {venue}', 'url': url, 'clear': False})
+    lines.append(f"Both win if the {payload['window']}: {'+' if hit >= 0 else '-'}${abs(hit):.2f}. "
+                 f"Otherwise {'+' if miss >= 0 else '-'}${abs(miss):.2f}.")
+    if payload.get('push_possible'):
+        lines.append('A whole-number line can push (refund) instead.')
+    lines.append(f"Prices up to {payload['max_age_seconds']:g}s old: recheck both apps first. No orders placed.")
+    headers = {'Title': f"Arbwatch middle {payload['gap']} pts (paper)", 'Priority': 'default'}
+    if actions:
+        headers['Click'] = actions[0]['url']
+        headers['Actions'] = json.dumps(actions[:2], ensure_ascii=True)
+    return '\n'.join(lines), headers
+
+
 def message(payload: dict) -> tuple[str, dict]:
+    if payload.get('kind') == 'ODDS_MIDDLE':
+        return middle_message(payload)
     if payload.get('kind') == 'ODDS_MOMENTUM':
         return momentum_message(payload)
     if payload.get('kind') == 'ODDS_ARB':

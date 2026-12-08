@@ -88,6 +88,10 @@ class OddsSettings:
     momentum_min: Decimal = Decimal('0.03')
     momentum_window_minutes: float = 30
     momentum_alerts: bool = False
+    # Middles: Over/home at a lower line + Under/away at a higher line. Shown when the
+    # usual result (one wins, one loses) costs at most middle_max_loss of the stake.
+    middle_max_loss: Decimal = Decimal('0.05')
+    middle_alerts: bool = False
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
     max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
 
@@ -119,7 +123,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
-             'ev_reference', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts'}
+             'ev_reference', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
+             'middle_max_loss', 'middle_alerts'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -193,7 +198,10 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     reference = keys('ev_reference', (), BOOK_KEY, allow_empty=True)
     if set(reference) - set(bet) - set(signal):
         raise ValueError('oddsapi.ev_reference may only list venues in bet_venues or signal_venues')
-    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts'):
+    middle_max_loss = money(raw.get('middle_max_loss', '0.05'))
+    if not middle_max_loss.is_finite() or not Decimal(0) <= middle_max_loss <= Decimal('0.25'):
+        raise ValueError('oddsapi.middle_max_loss must be from "0" to "0.25" (0.05 = 5%)')
+    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts', 'middle_alerts'):
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
@@ -208,7 +216,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         ev_min_books=number('ev_min_books', 1, 10, integer=True), ev_alerts=raw.get('ev_alerts', False),
         ev_reference=reference, momentum_min=momentum_min,
         momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
-        momentum_alerts=raw.get('momentum_alerts', False))
+        momentum_alerts=raw.get('momentum_alerts', False),
+        middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False))
     if len(settings.bookmakers) > 10:
         raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
     if settings.cost_per_cycle > settings.max_credits_per_day:
@@ -740,7 +749,10 @@ class OddsTracker:
                 'signal': {q.outcome + ' @ ' + q.venue: str(q.odds) for q in g.quotes
                            if q.venue in s.signal_venues},
                 # Every quote in the group, for the dashboard's odds-by-venue table.
+                'market_key': g.market, 'line': g.line,
                 'quotes': [{'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
+                            'after_fees': (str(round(scan.fees[q.venue].effective_odds(q.odds, now >= g.commence_at), 4))
+                                           if q.venue in s.bet_venues and q.venue in scan.fees else None),
                             'age_seconds': round(now - q.observed_at, 1),
                             'role': 'bet' if q.venue in s.bet_venues else 'signal',
                             'bet_limit': (None if q.venue not in s.bet_venues or scan.limit_for(q) is None
@@ -769,6 +781,9 @@ class OddsTracker:
                               'age_seconds': round(now - m.quote.observed_at, 1)} for m in moms],
             })
         self.save_snapshot(snapshot, now)
+        middles = arbscan.find_middles(found, scan, self.limits.max_cost, now, s.middle_max_loss)
+        if s.alerts and s.middle_alerts:
+            arbs.extend(middles)
         # Arbs first, then the closest-to-arb clean markets, then blocked ones.
         rows.sort(key=lambda r: (r['arb'] is None, not r['ev'], bool(r['blockers']) and r['arb'] is None,
                                  Decimal(r['implied_total_after_fees'] or 9)))
@@ -787,6 +802,7 @@ class OddsTracker:
             'ev_reference': list(s.reference),
             'momentum_found': sum(len(r['momentum']) for r in rows),
             'momentum_min': str(s.momentum_min), 'previous_scan_at': prev_at or None,
+            'middles': [m.payload() for m in middles[:200]], 'middle_max_loss': str(s.middle_max_loss),
             'alerts_enabled': s.alerts, 'alert_blockers': blockers,
             'budget': self.budget.state,
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,
