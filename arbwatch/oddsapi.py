@@ -68,6 +68,7 @@ class OddsSettings:
     include_live: bool = False
     alerts: bool = False
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
+    max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
 
     @property
     def bookmakers(self):
@@ -83,7 +84,7 @@ class OddsSettings:
 
     def scan_settings(self):
         return arbscan.Settings(self.bet_venues, self.fees, self.max_quote_age_seconds,
-                                self.include_live)
+                                self.include_live, dict(self.max_stake))
 
 
 def load_settings(raw: dict, *, required: bool) -> OddsSettings:
@@ -91,7 +92,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         raise ValueError('oddsapi must be a TOML table')
     known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues',
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
-             'max_quote_age_seconds', 'include_live', 'alerts', 'fees'}
+             'max_quote_age_seconds', 'include_live', 'alerts', 'fees', 'max_stake'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -130,6 +131,17 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
             raise ValueError(f'No fee model for {venue}')
         rate = money(rate)
         fees[venue] = FeeModel(fees[venue].kind, rate, rate)
+    caps = raw.get('max_stake', {})
+    if not isinstance(caps, dict):
+        raise ValueError('oddsapi.max_stake must be a table of venue = "dollars"')
+    max_stake = {}
+    for venue, amount in caps.items():
+        if venue not in arbscan.BET_VENUES:
+            raise ValueError(f'oddsapi.max_stake: {venue} is not a bet venue')
+        amount = money(amount)
+        if not amount.is_finite() or amount <= 0:
+            raise ValueError('oddsapi.max_stake amounts must be above 0')
+        max_stake[venue] = amount
 
     def number(name, low, high, integer=False):
         value = raw.get(name, getattr(defaults, name))
@@ -147,7 +159,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         number('max_credits_per_day', 1, 100_000, integer=True),
         number('min_credits_left', 0, 1_000_000, integer=True),
         number('max_quote_age_seconds', 10, 600),
-        raw.get('include_live', False), raw.get('alerts', False), fees)
+        raw.get('include_live', False), raw.get('alerts', False), fees, max_stake)
     if len(settings.bookmakers) > 10:
         raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
     if settings.cost_per_cycle > settings.max_credits_per_day:
@@ -468,7 +480,8 @@ class OddsTracker:
                 'quotes': [{'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
                             'age_seconds': round(now - q.observed_at, 1),
                             'role': 'bet' if q.venue in s.bet_venues else 'signal',
-                            'bet_limit': None if q.bet_limit is None else str(q.bet_limit),
+                            'bet_limit': (None if q.venue not in s.bet_venues or scan.limit_for(q) is None
+                                          else str(scan.limit_for(q))),
                             'url': q.url if q.venue in s.bet_venues else None}
                            for q in g.quotes],
                 'outcomes': list(g.outcomes),

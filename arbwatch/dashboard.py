@@ -52,7 +52,7 @@ class Application:
     def overview(self):
         now = time.time()
         status = read_json(self.cfg.data_dir / 'status.json')
-        report = read_json(self.cfg.data_dir / 'live.json') if self.cfg.source == 'live' else {}
+        report = read_json(self.cfg.data_dir / 'live.json') if self.cfg.source in ('live', 'all') else {}
         age = now - status.get('heartbeat_at', 0)
         stale = (status.get('state') not in ('ok', 'idle', 'degraded')
                  or not 0 <= age <= max(30, self.cfg.poll_seconds * 4 + (status.get('cycle_seconds') or 0)))
@@ -104,8 +104,8 @@ class Application:
     def scan_now(self, tracker_factory=None):
         """One Odds API scan on request. Spends credits; never alerts or bets."""
         o = getattr(self.cfg, 'oddsapi', None)
-        if self.cfg.source != 'oddsapi' or o is None or not o.api_key:
-            return {'ok': False, 'reason': 'Scan now needs source = "oddsapi" and an API key in config.toml'}
+        if self.cfg.source not in ('oddsapi', 'all') or o is None or not o.api_key:
+            return {'ok': False, 'reason': 'Scan now needs source = "oddsapi" or "all" and an API key in config.toml'}
         if not self.scan_lock.acquire(blocking=False):
             return {'ok': False, 'reason': 'A scan is already running'}
         try:
@@ -275,7 +275,7 @@ def make_server(cfg, port=8765):
             path = urlsplit(self.path)
             params = parse_qs(path.query)
             try:
-                pages = {'/': 'board.html' if app.cfg.source == 'oddsapi' else 'index.html',
+                pages = {'/': 'board.html' if app.cfg.source in ('oddsapi', 'all') else 'index.html',
                          '/board': 'board.html', '/classic': 'index.html'}
                 if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css'):
                     name = pages.get(path.path) or path.path[1:]

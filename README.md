@@ -117,9 +117,27 @@ Then `python -m arbwatch odds-sports` (free, checks the key) and
 Alerts stay off until `alerts = true`. See [The Odds API feed](docs/oddsapi.md) for the
 credit budget, fee estimates and what can go wrong.
 
+## Both feeds at once: `source = "all"`
+
+`source = "all"` runs the two feeds in one tracker and sends phone alerts from both:
+
+- **Direct books** (every few seconds): Kalshi, Polymarket US and, with `novig = true`,
+  Novig NBA moneylines. These alert only with `alert_policy = "conditional"` and
+  `fee_profile = "standard_direct"`; Novig pairs also need `novig_alerts = true`.
+- **The Odds API** (spaced by your credit budget): every configured sport across Kalshi,
+  Polymarket US, Novig and ProphetX, with FanDuel/DraftKings as signals only. These alert
+  with `[oddsapi] alerts = true`.
+
+Each feed only retires its own alerts, so one feed going quiet never re-sends the other's.
+`python -m arbwatch check` lists which alert paths are on. Odds API alerts include up to
+three **Open <venue>** buttons when the feed gives a link on that venue's own website.
+When a venue's bet limit (reported by the feed, or your own `[oddsapi.max_stake]`) is
+smaller than your `max_cost` split, the whole split shrinks to fit and the alert says
+which limit capped it.
+
 ## Local dashboard
 
-With `source = "oddsapi"` the dashboard opens on the **arb board**: arbs and near misses
+With `source = "oddsapi"` or `"all"` the dashboard opens on the **arb board** (direct-feed alerts are under `/classic`): arbs and near misses
 from the last Odds API scan, stakes split for the total you type, odds by venue, and
 your credit budget. The page reads saved scan files only and never shows the API key.
 

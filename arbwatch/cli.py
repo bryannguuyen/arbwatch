@@ -62,10 +62,10 @@ def run(cfg, once=False):
         status = {}
         logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
         live = odds = None
-        if cfg.source == 'oddsapi':
+        if cfg.source in ('oddsapi', 'all'):
             from .oddsapi import OddsTracker
             odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
-        if cfg.source == 'live':
+        if cfg.source in ('live', 'all'):
             from .live import LiveTracker
             live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
 
@@ -90,8 +90,17 @@ def run(cfg, once=False):
         try:
             while not stop.is_set():
                 now = time.time()
+                odds_status = None
+                if odds is not None and live is not None:
+                    # source = "all": the Odds API scan (every venue, budget-spaced) runs
+                    # first; its failure never stops the direct Kalshi/Polymarket/Novig feed.
+                    try:
+                        odds_status = odds_cycle(cfg, odds, store, deliver, logger)
+                    except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                        logger.warning('Odds API step failed (%s)', type(exc).__name__)
+                        odds_status = {'state': 'degraded', 'error': type(exc).__name__}
                 try:
-                    if odds is not None:
+                    if odds is not None and live is None:
                         status = odds_cycle(cfg, odds, store, deliver, logger)
                         status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                         write_status(cfg.data_dir / "status.json", status)
@@ -119,9 +128,9 @@ def run(cfg, once=False):
                         # A known disappearance at tipoff is safe to deactivate.
                         tracked_keys = {p.key for p in live.proposals} | {c.key for c in candidates}
                         if live.report['state'] == 'idle':
-                            store.deactivate_missing(set())
+                            store.deactivate_missing(set(), scope='direct')
                         elif live.report['state'] == 'ok' and not live.report['alert_blockers']:
-                            store.deactivate_missing(tracked_keys)
+                            store.deactivate_missing(tracked_keys, scope='direct')
                     else:
                         candidates = scan(books, cfg.limits, now)
                         emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
@@ -173,6 +182,9 @@ def run(cfg, once=False):
                               "heartbeat_at": now, "last_read_at": last_ok,
                               "consecutive_failures": failures, "live_execution": False}
                 status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
+                if odds_status is not None:
+                    status['source'] = 'all'
+                    status['oddsapi'] = odds_status
                 write_status(cfg.data_dir / "status.json", status)
                 if once:
                     print(json.dumps(status, indent=2))
@@ -196,8 +208,8 @@ def odds_cycle(cfg, odds, store, deliver, logger):
             deliver(store.record(arbs, time.time(), cfg.cooldown_seconds, cfg.improvement,
                                  deactivate_missing=False))
         if odds.report['state'] == 'ok':
-            # A clean full scan proves which arbs are gone.
-            store.deactivate_missing({a.key for a in arbs})
+            # A clean full scan proves which Odds API arbs are gone.
+            store.deactivate_missing({a.key for a in arbs}, scope='odds')
         for sport, error in odds.report.get('errors', {}).items():
             logger.warning('Odds API %s: %s', sport, error)
     report = odds.report
@@ -259,11 +271,18 @@ def main(argv=None):
             return 0
         if args.command == "check":
             line = f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}"
-            if cfg.source == 'oddsapi':
+            if cfg.source in ('oddsapi', 'all'):
                 o = cfg.oddsapi
                 line += (f" | Odds API key set | {o.cost_per_cycle} credit(s) per scan, every "
                          f"{o.min_minutes_between_calls:g} min, max {o.max_credits_per_day}/day"
                          f" | alerts {'ON' if o.alerts else 'off'}")
+            if cfg.source in ('live', 'all'):
+                lv = cfg.live
+                direct = lv.alert_policy == 'conditional' and lv.fee_profile == 'standard_direct'
+                line += (f" | direct Kalshi/Polymarket alerts {'ON' if direct else 'off (needs conditional + standard_direct)'}"
+                         f" | Novig {'alerts ON' if direct and lv.novig_alerts else 'prices only' if lv.novig else 'off'}")
+            if not cfg.ntfy_url:
+                line += ' | ntfy_url empty: no phone alerts'
             print(line)
             return 0
         if args.command == "odds-sports":

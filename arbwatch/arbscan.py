@@ -99,6 +99,13 @@ class Settings:
     fees: dict = field(default_factory=lambda: dict(DEFAULT_FEES))
     max_quote_age_seconds: float = 60
     include_live: bool = False
+    # Your own per-venue stake ceilings (e.g. an account limit), used alongside
+    # any bet limit the feed reports. Venue -> Decimal dollars.
+    max_stake: dict = field(default_factory=dict)
+
+    def limit_for(self, quote: 'Quote') -> Decimal | None:
+        limits = [x for x in (quote.bet_limit, self.max_stake.get(quote.venue)) if x is not None]
+        return min(limits) if limits else None
 
 
 @dataclass(frozen=True)
@@ -118,6 +125,8 @@ class OddsArb:
     legs: tuple[Leg, ...]
     implied_total: Decimal  # Sum of 1/effective odds; below 1 is an arb.
     max_quote_age_seconds: float
+    capped_by: str | None = None  # Venue whose stake limit shrank the split.
+    cap_limit: Decimal | None = None
 
     @property
     def cost(self):
@@ -140,7 +149,7 @@ class OddsArb:
         g = self.group
         identity = [g.event_id, g.market, g.line,
                     sorted((leg.quote.outcome, leg.quote.venue) for leg in self.legs)]
-        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+        return 'odds:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
     def payload(self):
         g = self.group
@@ -158,6 +167,8 @@ class OddsArb:
             'leg_observed_at': [leg.quote.observed_at for leg in self.legs],
             'max_age_seconds': self.max_quote_age_seconds,
             'implied_total': str(round(self.implied_total, 6)),
+            'capped_by': self.capped_by,
+            'cap_limit': None if self.cap_limit is None else str(self.cap_limit),
             'total_cost': str(self.cost), 'min_payout': str(round(self.min_payout, 2)),
             'conditional_profit': str(round(self.profit, 2)), 'roi': str(round(self.roi, 6)),
             'assumption': ('Every leg fills at the quoted odds with conservative fee estimates; '
@@ -207,16 +218,17 @@ def find_arb(group: MarketGroup, settings: Settings, max_cost: Decimal, now: flo
     implied = sum((1 / e for _, e in best.values()), Decimal(0))
     if implied >= 1:
         return None
-    budget = max_cost
+    budget, capped_by, cap_limit = max_cost, None, None
     for q, e in best.values():
-        if q.bet_limit is not None:
+        limit = settings.limit_for(q)
+        if limit is not None and limit * e * implied < budget:
             # Leg stake is budget * (1/e) / implied; keep it within the limit.
-            budget = min(budget, q.bet_limit * e * implied)
+            budget, capped_by, cap_limit = limit * e * implied, q.venue, limit
     legs = tuple(Leg(q, e, (budget / (e * implied)).quantize(CENT, ROUND_FLOOR))
                  for q, e in (best[o] for o in group.outcomes))
     if any(leg.stake <= 0 for leg in legs):
         return None
-    return OddsArb(group, legs, implied, settings.max_quote_age_seconds)
+    return OddsArb(group, legs, implied, settings.max_quote_age_seconds, capped_by, cap_limit)
 
 
 def qualifies(arb: OddsArb, min_profit: Decimal, min_roi: Decimal) -> bool:

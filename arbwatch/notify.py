@@ -46,6 +46,10 @@ def odds_message(payload: dict) -> tuple[str, dict]:
             links.append(f"{venue}: {url}")
     lines.append(f"Total ${money(payload['total_cost']):.2f} -> pays at least ${money(payload['min_payout']):.2f} "
                  f"(profit ${money(payload['conditional_profit']):.2f}, {money(payload['roi']) * 100:.2f}%)")
+    if payload.get('capped_by'):
+        venue = NAMES.get(payload['capped_by'], payload['capped_by'])
+        lines.append(f"Stake capped by {venue}'s ${money(payload['cap_limit']):.2f} limit "
+                     "(stakes above already fit it).")
     lines.append(f"Fees included as conservative estimates. Prices from The Odds API, up to "
                  f"{payload['max_age_seconds']:g}s old: recheck every leg in the app first. "
                  "Rules/voids can differ between venues. No orders placed.")
