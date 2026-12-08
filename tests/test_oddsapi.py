@@ -51,6 +51,9 @@ class FakeClient:
 
     def get(self, path, params):
         self.calls.append((path, params))
+        if path.endswith('/events'):
+            games = getattr(self, 'games', {}).get(path.split('/')[3], [])
+            return games, {'remaining': self.remaining, 'last': 0}, NOW, NOW
         self.remaining -= 1
         return self.data, {'remaining': self.remaining, 'used': 500 - self.remaining, 'last': 1}, NOW, NOW
 
@@ -130,6 +133,9 @@ class Engine(unittest.TestCase):
                                  q('prophetx', 'Draw', '3.6'), q('kalshi', 'Draw', '3.0')))
         arb = arbscan.find_arb(g, self.settings, Decimal('100'), NOW)
         self.assertEqual(len(arb.legs), 3)
+        # Stakes are floored to cents, so legs never add up past the budget.
+        self.assertLessEqual(arb.cost, Decimal('100'))
+        self.assertTrue(all(l.stake == l.stake.quantize(Decimal('0.01')) for l in arb.legs))
         self.assertEqual({l.quote.venue for l in arb.legs}, {'kalshi', 'novig', 'prophetx'})
         self.assertGreater(arb.profit, 0)
 
@@ -309,6 +315,17 @@ class Tracking(unittest.TestCase):
         self.assertIn('401', t.report['errors']['upcoming'])
         t.poll()
         self.assertEqual(Failing.calls, 1)  # No instant retry that could burn credits.
+
+    def test_free_events_check_skips_sports_without_games(self):
+        client = FakeClient(events())
+        client.games = {'basketball_nba': [{'commence_time': '2026-12-10T00:30:00Z'}],
+                        'icehockey_nhl': [{'commence_time': '2026-12-09T17:00:00Z'}]}  # Started.
+        t = self.tracker(client, sports=('basketball_nba', 'icehockey_nhl', 'soccer_epl'))
+        t.poll()
+        paid = [path for path, _ in client.calls if path.endswith('/odds/')]
+        self.assertEqual(paid, ['/v4/sports/basketball_nba/odds/'])
+        self.assertEqual(t.budget.state['credits_today'], 1)
+        self.assertEqual(t.report['sports_without_games'], ['icehockey_nhl', 'soccer_epl'])
 
     def test_budget_resets_daily(self):
         b = Budget(self.data / 'x.json', OddsSettings(min_minutes_between_calls=1, max_credits_per_day=1),

@@ -5,16 +5,19 @@ Opt-in source (`source = "oddsapi"`) built on The Odds API v4
 
 ## What it does
 
-1. Calls `GET /v4/sports/{sport}/odds/` with `bookmakers=` set to your bet venues
+1. For each named sport (not `upcoming`), checks the free `/events` list first
+   and skips the paid odds call when no game is left to start.
+2. Calls `GET /v4/sports/{sport}/odds/` with `bookmakers=` set to your bet venues
    plus signal venues, `oddsFormat=decimal`, `includeLinks=true` and
    `includeBetLimits=true`.
-2. Groups each event's prices into outcome sets: a moneyline (2-way, or 3-way
+3. Groups each event's prices into outcome sets: a moneyline (2-way, or 3-way
    with a draw), one spread line (grouped by the home team's line) or one total line.
-3. For each outcome, picks the best **fee-adjusted** odds among bet venues whose
+4. For each outcome, picks the best **fee-adjusted** odds among bet venues whose
    market `last_update` is within `max_quote_age_seconds`.
-4. If the outcomes' implied probabilities add up to less than 100%, sizes an
+5. If the outcomes' implied probabilities add up to less than 100%, sizes an
    equal-payout split within `[risk] max_cost` and each leg's reported bet limit,
-   then applies `[risk] min_profit` and `min_roi`.
+   then applies `[risk] min_profit` and `min_roi`. Each stake is rounded down to
+   the cent, so the legs never add up to more than `max_cost`.
 
 Results go to `data/oddsapi.json` (`python -m arbwatch markets`). With
 `alerts = true`, qualifying arbs go to ntfy, with up to 3 venue buttons.

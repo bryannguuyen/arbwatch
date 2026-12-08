@@ -354,8 +354,16 @@ class OddsTracker:
             if self.report['state'] == 'idle':
                 write_status(self.data_dir / 'oddsapi.json', self.report)
             return []
-        events, errors = [], {}
+        events, errors, idle = [], {}, []
         for sport in self.settings.sports:
+            if sport != 'upcoming':
+                try:
+                    if not self.has_games(sport):
+                        idle.append(sport)  # The events list is free; skip the paid call.
+                        continue
+                except OddsApiError as exc:
+                    errors[sport] = str(exc)
+                    continue
             params = {'markets': ','.join(self.settings.markets),
                       'bookmakers': ','.join(self.settings.bookmakers),
                       'oddsFormat': 'decimal', 'dateFormat': 'iso',
@@ -373,7 +381,26 @@ class OddsTracker:
             except (ValueError, TypeError) as exc:
                 errors[sport] = type(exc).__name__
         self.fresh = True  # A scan was attempted; its report replaces the last one.
-        return self.evaluate(events, errors, self.clock())
+        if len(idle) == len(self.settings.sports):
+            self.budget.spend(0, {})  # Space out even free checks.
+        arbs = self.evaluate(events, errors, self.clock())
+        self.report['sports_without_games'] = idle
+        write_status(self.data_dir / 'oddsapi.json', self.report)
+        return arbs
+
+    def has_games(self, sport) -> bool:
+        """Free /events check: any game not yet started (or any game with include_live)."""
+        data, _, _, _ = self.client.get(f'/v4/sports/{sport}/events', {'dateFormat': 'iso'})
+        if not isinstance(data, list):
+            raise OddsApiError('Unexpected events response')
+        now = self.clock()
+        for event in data:
+            try:
+                if self.settings.include_live or iso_seconds(event.get('commence_time')) > now:
+                    return True
+            except (ValueError, AttributeError):
+                return True  # Unclear: let the odds call decide.
+        return False
 
     def evaluate(self, events, errors, now):
         s = self.settings
