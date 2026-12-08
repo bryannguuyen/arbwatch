@@ -124,6 +124,19 @@ dd .vchip{transform:scale(.85)}
  .leg{grid-template-columns:1fr 66px 28px 48px 60px;gap:6px}
 }
 .status-view .tabs{display:none}
+.bets-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--sub)}
+.form label.wide{grid-column:1/-1}
+.form input,.form select{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;height:34px;padding:0 8px;color:var(--text)}
+.form .btn{grid-column:1/-1;margin-top:4px}
+.goal{height:8px;background:var(--line2);border-radius:4px;overflow:hidden}.goal i{display:block;height:100%;background:var(--pos)}
+table.bets{width:100%;border-collapse:collapse;font-size:13px}
+table.bets th,table.bets td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.bets th{color:var(--sub);font-weight:500;font-size:12px}
+table.bets td.num{text-align:right;font-variant-numeric:tabular-nums}
+.mini{background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:3px 8px;cursor:pointer;font-size:12px;margin:1px}
+.log-btn{background:none;border:1px solid var(--line2);border-radius:7px;padding:2px 8px;color:var(--sub);cursor:pointer;font-size:12px;margin-top:6px}
 .scan-btn{height:36px;border:0;border-radius:10px;padding:0 14px;background:var(--pos);color:#06150e;font-weight:700;cursor:pointer}
 .scan-btn:disabled{opacity:.6;cursor:wait}
 .toast{margin:0 22px 12px;padding:10px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--line2)}

@@ -14,7 +14,7 @@ const SPORTS = {basketball_nba: 'NBA', basketball_ncaab: 'NCAAB', basketball_wnb
   americanfootball_nfl: 'NFL', americanfootball_ncaaf: 'NCAAF', baseball_mlb: 'MLB', mma_mixed_martial_arts: 'MMA'};
 const sportName = k => SPORTS[k] || (k.startsWith('soccer_') ? 'Soccer' : k.split('_').pop().toUpperCase());
 const venue = k => VENUES[k] || {name: k, short: k.slice(0, 2).toUpperCase(), cls: 'v-ref', domains: []};
-const state = {data: null, view: 'arbs', when: 'pre', q: '', sel: null, fmt: 'us', stake: null, loading: false, error: null};
+const state = {data: null, view: 'arbs', when: 'pre', q: '', sel: null, fmt: 'us', stake: null, loading: false, error: null, bets: null, prefill: null, pendingLegs: []};
 
 try { state.fmt = localStorage.getItem('aw-fmt') || 'us'; state.stake = Number(localStorage.getItem('aw-stake')) || null; } catch {}
 
@@ -97,7 +97,7 @@ function card(g, kind) {
   return `<article class="card ${state.sel === g.id ? 'sel' : ''} ${kind}" data-id="${esc(g.id)}" tabindex="0" aria-label="${esc(g.title)} ${esc(g.market)}">
    <div class="roi ${roiCls}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) : 'no full set'}</small></div>
    <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b></small>${g.blockers?.length && kind !== 'arb' ? `<em>${esc(g.blockers.map(blocker).join(' · '))}</em>` : ''}</div>
-   <div class="legs">${legs}${c?.cappedBy ? `<div class="cap-note">Capped at ${money(c.total)} total by ${esc(venue(c.cappedBy).name)}'s ${money(c.legs.find(l => l.venue === c.cappedBy)?.limit)} limit</div>` : ''}</div></article>`;
+   <div class="legs">${legs}${c && kind === 'arb' ? `<button class="log-btn" data-log-arb="${esc(g.id)}">Log these bets</button>` : ''}${c?.cappedBy ? `<div class="cap-note">Capped at ${money(c.total)} total by ${esc(venue(c.cappedBy).name)}'s ${money(c.legs.find(l => l.venue === c.cappedBy)?.limit)} limit</div>` : ''}</div></article>`;
 }
 // +EV: one bet priced better than the no-vig fair price. Not an arb: it can lose.
 // Your stake, capped by the venue's bet limit when there is one.
@@ -111,7 +111,7 @@ function evCard(g) {
   return `<article class="card ${state.sel === g.id ? 'sel' : ''} ev-card" data-id="${esc(g.id)}" tabindex="0" aria-label="${esc(g.title)} ${esc(g.market)}">
    <div class="roi pos"><b>${pct(Number(top.ev))}</b><small>~${money(stake * Number(top.ev))} avg on ${money(stake)}</small></div>
    <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b> · fair from ${esc(top.books)} ref book${top.books === 1 ? '' : 's'}</small></div>
-   <div class="legs">${legs}</div></article>`;
+   <div class="legs">${legs}<button class="log-btn" data-log-ev="${esc(g.id)}">Log this bet</button></div></article>`;
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // "Vegas Golden Knights" -> "Golden Knights"; totals, spreads and Draw stay as they are.
@@ -139,9 +139,10 @@ function renderList() {
   const all = rows(), b = bucket(all), list = b[state.view] || [];
   $('#n-pre').textContent = all.filter(g => !g.live).length; $('#n-live').textContent = all.filter(g => g.live).length;
   $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
-  $('#title').textContent = {arbs: 'Arbitrage', ev: '+EV bets', near: 'Near misses', all: 'All markets', status: 'Credits & scans'}[state.view];
-  document.body.classList.toggle('status-view', state.view === 'status');
+  $('#title').textContent = {arbs: 'Arbitrage', ev: '+EV bets', near: 'Near misses', all: 'All markets', bets: 'Bets & bankroll', status: 'Credits & scans'}[state.view];
+  document.body.classList.toggle('status-view', ['status', 'bets'].includes(state.view));
   if (state.view === 'status') { el.innerHTML = statusView(); renderDetail(null); return; }
+  if (state.view === 'bets') { el.innerHTML = betsView(); renderDetail(null); return; }
   if (!d.report?.groups) { el.innerHTML = empty('No scan yet', 'Start arbwatch with “python -m arbwatch run”. The board fills in after the first Odds API scan.'); renderDetail(null); return; }
   if (!list.length) {
     const best = b.near[0];
@@ -276,10 +277,125 @@ async function scanNow() {
   finally { btn.disabled = false; btn.textContent = 'Scan now'; load(); }
 }
 
+// ---------- bets & bankroll (self-reported; nothing is sent to any venue) ----------
+const BET_VENUES = ['kalshi', 'polymarket_us', 'novig', 'prophetx', 'other'];
+const KIND_NAMES = {arb: 'Arb', ev: '+EV', momentum: 'Momentum', other: 'Other'};
+const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const toIso = v => new Date(v).toISOString();
+async function post(url, body) {
+  const session = await fetch('/api/session', {cache: 'no-store'});
+  const csrf = (await session.json()).csrf;
+  const res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Arbwatch-CSRF': csrf}, body: JSON.stringify(body)});
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(r.error || 'Save failed');
+  return r;
+}
+async function loadBets() {
+  try { const res = await fetch('/api/bets', {cache: 'no-store'}); state.bets = await res.json(); }
+  catch { state.bets = null; }
+  if (state.view === 'bets') renderList();
+}
+function goal() { try { return Number(localStorage.getItem('aw-goal')) || 5000; } catch { return 5000; } }
+function betsView() {
+  const b = state.bets, s = b?.summary;
+  if (!b) return empty('Loading your bets…', 'Reading the local bet log.');
+  const bank = Number(s.bankroll), g = goal(), frac = Math.max(0, Math.min(1, bank / g));
+  const tile = (label, value, note, cls = '') => `<div class="tile"><small>${esc(label)}</small><b class="${cls}">${value}</b><span>${esc(note)}</span></div>`;
+  const pnl = Number(s.realized_profit);
+  const venues = Object.entries(s.venues || {});
+  const kinds = Object.entries(s.by_kind || {});
+  const pre = state.prefill || {};
+  const opts = (list, sel, names = {}) => list.map(v => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(names[v] || venue(v).name || v)}</option>`).join('');
+  const betForm = `<form class="form" id="bet-form">
+    <label class="wide">Game<input name="event" required maxlength="200" value="${esc(pre.event || '')}"></label>
+    <label>Market<input name="market" maxlength="200" value="${esc(pre.market || '')}"></label>
+    <label>Pick<input name="pick" required maxlength="200" value="${esc(pre.pick || '')}"></label>
+    <label>App<select name="venue">${opts(BET_VENUES, pre.venue || 'kalshi')}</select></label>
+    <label>Type<select name="kind">${opts(Object.keys(KIND_NAMES), pre.kind || 'arb', KIND_NAMES)}</select></label>
+    <label>Decimal odds<input name="odds" required inputmode="decimal" placeholder="1.91" value="${esc(pre.odds || '')}"></label>
+    <label>Stake $<input name="stake" required inputmode="decimal" value="${esc(pre.stake || '')}"></label>
+    <label>Fee $<input name="fee" inputmode="decimal" value="0"></label>
+    <label>Placed<input name="placed_at" type="datetime-local" value="${nowLocal()}"></label>
+    <label class="wide">Group (links the legs of one arb)<input name="group" maxlength="60" value="${esc(pre.group || '')}"></label>
+    ${pre.more ? `<p class="note wide">${esc(pre.more)}</p>` : ''}
+    <button class="btn" type="submit">Save bet</button></form>`;
+  const txForm = `<form class="form" id="tx-form">
+    <label>App<select name="venue">${opts(BET_VENUES, 'kalshi')}</select></label>
+    <label>Type<select name="kind"><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option><option value="adjustment">Adjustment (+/−)</option></select></label>
+    <label>Amount $<input name="amount" required inputmode="decimal"></label>
+    <label>When<input name="at" type="datetime-local" value="${nowLocal()}"></label>
+    <label class="wide">Note<input name="note" maxlength="300"></label>
+    <button class="btn" type="submit">Save</button></form>`;
+  const rows = b.bets.map(x => { const p = x.payload; return `<tr><td>${esc(new Date(p.placed_at).toLocaleDateString())}</td><td>${esc(p.event)}<br><small class="muted">${esc(p.market)} · ${esc(p.pick)}${p.group ? ' · ' + esc(p.group) : ''}</small></td><td>${chip(p.venue)}</td><td>${esc(KIND_NAMES[p.kind])}</td><td class="num">${esc(odds(p.odds))}</td><td class="num">${money(Number(p.stake))}</td><td>${p.status === 'open' ? ['won', 'lost', 'void'].map(st => `<button class="mini" data-settle="${st}" data-id="${x.id}">${cap(st)}</button>`).join('') : esc(cap(p.status.replace('_', ' ')))}</td><td class="num ${Number(x.profit) >= 0 ? 'pos' : 'neg'}">${x.profit == null ? '—' : money(Number(x.profit), true)}</td></tr>`; }).join('');
+  return `<div class="status">
+   <div class="tiles">
+    ${tile('Bankroll', money(bank), 'Cash in apps + money in open bets')}
+    ${tile('Realized profit', money(pnl, true), s.roi == null ? 'No settled bets yet' : `ROI ${pct(Number(s.roi))} on settled bets`, pnl >= 0 ? 'pos' : 'neg')}
+    ${tile('In open bets', money(Number(s.open_stake)), 'Not settled yet')}
+    <div class="tile"><small>Goal</small><b>${Math.round(frac * 100)}%</b><div class="goal"><i style="width:${(frac * 100).toFixed(1)}%"></i></div><span>${money(bank)} of <button class="mini" id="set-goal">${money(g)}</button></span></div>
+   </div>
+   <div class="bets-grid">
+    <section class="panel"><h3>Log a bet</h3>${betForm}</section>
+    <section class="panel"><h3>Deposits &amp; withdrawals</h3>${txForm}
+     ${venues.length ? `<table class="bets"><thead><tr><th>App</th><th class="num">Deposited</th><th class="num">Balance</th></tr></thead><tbody>${venues.map(([v, x]) => `<tr><td>${chip(v)} ${esc(venue(v).name)}</td><td class="num">${money(Number(x.deposits) - Number(x.withdrawals))}</td><td class="num">${money(Number(x.balance))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Add your deposits so balances per app add up.</p>'}
+     ${b.transactions.length ? `<details><summary class="muted">History (${b.transactions.length})</summary><table class="bets">${b.transactions.map(t => `<tr><td>${esc(new Date(t.payload.at).toLocaleDateString())}</td><td>${esc(venue(t.payload.venue).name)}</td><td>${esc(t.payload.kind)}</td><td class="num">${money(Number(t.payload.amount))}</td><td><button class="mini" data-rm-tx="${t.id}">Remove</button></td></tr>`).join('')}</table></details>` : ''}
+    </section>
+   </div>
+   ${kinds.length ? `<section class="panel"><h3>Results by type</h3><table class="bets"><thead><tr><th>Type</th><th class="num">Bets</th><th class="num">Settled</th><th class="num">Won</th><th class="num">Profit</th></tr></thead><tbody>${kinds.map(([k, x]) => `<tr><td>${esc(KIND_NAMES[k])}</td><td class="num">${x.bets}</td><td class="num">${x.settled}</td><td class="num">${x.won}</td><td class="num ${Number(x.profit) >= 0 ? 'pos' : 'neg'}">${money(Number(x.profit), true)}</td></tr>`).join('')}</tbody></table></section>` : ''}
+   <section class="panel"><h3>Your bets</h3>${rows ? `<table class="bets"><thead><tr><th>Date</th><th>Bet</th><th>App</th><th>Type</th><th class="num">Odds</th><th class="num">Stake</th><th>Result</th><th class="num">Profit</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">No bets yet. Use “Log these bets” on an arb, or the form above.</p>'}</section>
+   <p class="note">${esc(s.note)} Stored only on this Mac.</p>
+  </div>`;
+}
+function prefill(id, isArb) {
+  const g = rows().find(r => r.id === id);
+  if (!g) return;
+  const group = 'arb-' + Date.now().toString(36);
+  if (isArb && g.calc) {
+    const [first, ...rest] = g.calc.legs;
+    state.prefill = {event: g.title, market: g.market, pick: first.outcome, venue: BET_VENUES.includes(first.venue) ? first.venue : 'other', kind: 'arb', odds: Number(first.odds).toFixed(3), stake: first.stake.toFixed(2), group,
+      more: 'Other legs: ' + rest.map(l => `${l.outcome} at ${venue(l.venue).name}, odds ${Number(l.odds).toFixed(3)}, stake ${money(l.stake)}`).join('; ') + '. Save this leg, then the form refills with the next one.'};
+    state.pendingLegs = rest.map(l => ({event: g.title, market: g.market, pick: l.outcome, venue: BET_VENUES.includes(l.venue) ? l.venue : 'other', kind: 'arb', odds: Number(l.odds).toFixed(3), stake: l.stake.toFixed(2), group}));
+  } else if (g.ev?.length) {
+    const b = g.ev[0];
+    state.prefill = {event: g.title, market: g.market, pick: b.outcome, venue: BET_VENUES.includes(b.venue) ? b.venue : 'other', kind: 'ev', odds: Number(b.odds).toFixed(3), stake: evStake(b).toFixed(2)};
+    state.pendingLegs = [];
+  }
+  $('.nav[data-view="bets"]').click();
+}
+async function settleBet(id, status) {
+  const bet = state.bets?.bets.find(b => b.id === id);
+  if (!bet) return;
+  try { await post(`/api/bets/${id}`, {...bet.payload, status}); toast('Saved', 'good'); }
+  catch (e) { toast(e.message, 'warn'); }
+  loadBets();
+}
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  if (!['bet-form', 'tx-form'].includes(f.id)) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f).entries());
+  try {
+    if (f.id === 'bet-form') {
+      await post('/api/bets', {...data, placed_at: toIso(data.placed_at), status: 'open'});
+      state.prefill = state.pendingLegs?.length ? {...state.pendingLegs.shift(), more: state.pendingLegs.length ? 'One more leg after this one.' : ''} : null;
+    } else {
+      await post('/api/bankroll', {...data, at: toIso(data.at)});
+    }
+    toast('Saved', 'good');
+  } catch (err) { toast(err.message, 'warn'); }
+  loadBets();
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('#set-goal')) return;
+  const v = Number(prompt('Bankroll goal in dollars', String(goal())));
+  if (v > 0) { try { localStorage.setItem('aw-goal', String(v)); } catch {} renderList(); }
+});
+
 // ---------- events ----------
 function setView(v) {
-  if (!['arbs', 'ev', 'near', 'all', 'status'].includes(v)) v = 'arbs';
+  if (!['arbs', 'ev', 'near', 'all', 'bets', 'status'].includes(v)) v = 'arbs';
   state.view = v;
+  if (v === 'bets') loadBets();
   document.querySelectorAll('.nav').forEach(n => n.classList.toggle('on', n.dataset.view === v));
   document.body.classList.remove('menu-open');
 }
@@ -297,6 +413,12 @@ document.addEventListener('click', e => {
   if (t.closest('#menu')) return document.body.classList.toggle('menu-open');
   if (t.closest('#refresh')) return load();
   if (t.closest('#scan')) return scanNow();
+  const logArb = t.closest('[data-log-arb]'), logEv = t.closest('[data-log-ev]');
+  if (logArb || logEv) return prefill((logArb || logEv).dataset.logArb || logEv?.dataset.logEv, !!logArb);
+  const settle = t.closest('[data-settle]');
+  if (settle) return settleBet(Number(settle.dataset.id), settle.dataset.settle);
+  const rm = t.closest('[data-rm-tx]');
+  if (rm) return post(`/api/bankroll/${rm.dataset.rmTx}/remove`, {}).then(loadBets);
   const c = t.closest('.card');
   if (c) { state.sel = c.dataset.id; renderList(); if (matchMedia('(max-width: 1100px)').matches) $('#detail').scrollIntoView({behavior: 'smooth'}); }
 });
