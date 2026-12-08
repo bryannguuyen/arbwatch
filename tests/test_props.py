@@ -84,6 +84,13 @@ class Grouping(unittest.TestCase):
                                 ('A', 'B'), (), True)
         self.assertIn('three_way_draw_missing', arbscan.blockers(g, arbscan.Settings(), NOW))
 
+    def test_whole_number_prop_lines_never_arb(self):
+        g = arbscan.MarketGroup('e', 'basketball_nba', 'A @ B', NOW + 3600, 'player_points', 'Jayson Tatum 25',
+                                ('Jayson Tatum Over 25', 'Jayson Tatum Under 25'), (), True)
+        self.assertIn('integer_line_push_risk', arbscan.blockers(g, arbscan.Settings(), NOW))
+        self.assertFalse(arbscan.whole_number_line('Jayson Tatum 24.5'))
+        self.assertTrue(arbscan.whole_number_line('-3'))
+
     def test_extra_markets_ignored_unless_asked(self):
         found, _ = groups([event_odds()], OddsSettings())
         self.assertEqual(found, [])

@@ -277,6 +277,18 @@ def best_quotes(group: MarketGroup, settings: Settings, now: float) -> dict:
     return best
 
 
+def whole_number_line(line: str) -> bool:
+    """True for lines like "220", "-3" or "Jayson Tatum 25" (spreads, totals, alternates
+    and props alike). Half-point lines ("Tatum 24.5") can't land exactly."""
+    if not line:
+        return False
+    try:
+        value = money(line.rsplit(' ', 1)[-1])
+    except ValueError:
+        return False
+    return value.is_finite() and value % 1 == 0
+
+
 def blockers(group: MarketGroup, settings: Settings, now: float) -> list[str]:
     found = []
     if len(group.outcomes) < 2:
@@ -286,7 +298,7 @@ def blockers(group: MarketGroup, settings: Settings, now: float) -> list[str]:
     if (((group.market == 'h2h' and group.sport.startswith('soccer_')) or '3_way' in group.market)
             and 'Draw' not in group.outcomes):
         found.append('three_way_draw_missing')
-    if group.market in ('spreads', 'totals') and group.line and money(group.line) % 1 == 0:
+    if whole_number_line(group.line):
         # A whole-number line can land exactly; venues push/void or settle such a
         # result differently, so the profit is not guaranteed. Half-points only.
         found.append('integer_line_push_risk')

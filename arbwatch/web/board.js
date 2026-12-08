@@ -124,7 +124,7 @@ function short(name) {
   return two || name.split(' ').pop();
 }
 const BLOCKERS = {in_play: 'game started', incomplete_outcomes: 'one side missing', three_way_draw_missing: 'draw price missing',
-  below_min_profit_or_roi: 'below your min profit', unsupported_market_shape: 'not a complete set of outcomes', oddsapi_alerts_disabled: 'alerts off'};
+  below_min_profit_or_roi: 'below your min profit', unsupported_market_shape: 'not a complete set of outcomes', integer_line_push_risk: 'whole-number line (push risk)', oddsapi_alerts_disabled: 'alerts off'};
 const blocker = b => BLOCKERS[b] || b.replaceAll('_', ' ');
 function missing(g) {
   const outs = g.outcomes || [], have = Object.keys(g.best || {});
