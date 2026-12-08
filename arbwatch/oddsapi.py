@@ -301,11 +301,29 @@ class Budget:
     def today(self):
         return datetime.fromtimestamp(self.clock(), timezone.utc).strftime('%Y-%m-%d')
 
-    def wait_reason(self, cost: int) -> str | None:
-        """None when a call of this cost may go out now."""
+    def reload(self):
+        """Pick up spending by another process (the dashboard's Scan now, or the tracker)."""
+        try:
+            saved = json.loads(self.path.read_text(encoding='utf-8'))
+            if isinstance(saved, dict):
+                self.state.update({k: saved[k] for k in self.state if k in saved})
+        except (OSError, ValueError):
+            pass
+
+    def wait_reason(self, cost: int, manual: bool = False) -> str | None:
+        """None when a call of this cost may go out now. A manual scan skips the
+        spacing between scheduled scans but keeps a 60 s gap, the daily cap and the reserve."""
+        self.reload()
         now, s = self.clock(), self.state
+        if manual:
+            if 0 <= now - s['last_call_at'] < 60:
+                return 'scanned_under_a_minute_ago'
+            spacing_ok = True
+        else:
+            spacing_ok = False
         credits = s['credits_today'] if s['day'] == self.today() else 0
-        if now - s['last_call_at'] < self.settings.min_minutes_between_calls * 60 and now >= s['last_call_at']:
+        if (not spacing_ok and now - s['last_call_at'] < self.settings.min_minutes_between_calls * 60
+                and now >= s['last_call_at']):
             return 'waiting_between_calls'
         if credits + cost > self.settings.max_credits_per_day:
             return 'daily_credit_cap'
@@ -317,6 +335,7 @@ class Budget:
         return self.state['last_call_at'] + self.settings.min_minutes_between_calls * 60
 
     def spend(self, cost: int, quota: dict):
+        self.reload()
         day = self.today()
         if self.state['day'] != day:
             self.state.update(day=day, credits_today=0)
@@ -344,11 +363,15 @@ class OddsTracker:
                        'alert_blockers': {}}
         self.fresh = False
 
-    def poll(self) -> list:
-        """Scan if the budget allows; returns alert-ready arbs (empty when waiting)."""
+    def poll(self, manual: bool = False) -> list:
+        """Scan if the budget allows; returns alert-ready arbs (empty when waiting).
+        manual=True is the dashboard's Scan now: it skips the scheduled spacing only."""
         self.fresh = False
         cost = self.settings.cost_per_cycle
-        reason = self.budget.wait_reason(cost)
+        reason = self.budget.wait_reason(cost, manual)
+        if reason and manual:
+            self.report = {**self.report, 'waiting': reason}
+            return []
         if reason:
             self.report = {**self.report, 'waiting': reason,
                            'next_call_at': self.budget.next_call_at(), 'budget': self.budget.state}
@@ -383,6 +406,10 @@ class OddsTracker:
                 self.budget.spend(0, {})
             except (ValueError, TypeError) as exc:
                 errors[sport] = type(exc).__name__
+        if manual and errors and not events:
+            # A failed Scan now keeps the last good scan on the board.
+            self.report = {**self.report, 'waiting': next(iter(errors.values()))}
+            return []
         self.fresh = True  # A scan was attempted; its report replaces the last one.
         if len(idle) == len(self.settings.sports):
             self.budget.spend(0, {})  # Space out even free checks.

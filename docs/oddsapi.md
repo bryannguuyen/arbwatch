@@ -67,7 +67,9 @@ is not modeled; keep `min_roi` at 1% or more as a buffer.
 - The dashboard opens on the arb board for this source: arbs, near misses, all markets,
   a stake box that splits your total across the legs, odds by venue for each market,
   and credits/next scan. It reads `data/oddsapi.json`, so it shows the last scan, not
-  live prices. The older Kalshi × Polymarket view is at `/classic`.
+  live prices. **Scan now** runs one scan right away (skips the
+  4.5-hour wait, keeps the daily cap and reserve, at most once a minute, never alerts).
+  The older Kalshi × Polymarket view is at `/classic`.
 
 ## Key safety
 

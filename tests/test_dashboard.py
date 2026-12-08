@@ -210,3 +210,29 @@ class ArbBoardTests(unittest.TestCase):
         code, body = get('/api/odds')
         self.assertEqual(code, 200); self.assertNotIn(b'secretkey123', body)
 
+    def test_scan_now_runs_one_manual_scan(self):
+        app = Application(self.cfg)
+        calls = []
+        class Fake:
+            def __init__(self, *a):
+                self.fresh, self.report = False, {}
+            def poll(self, manual=False):
+                calls.append(manual)
+                self.fresh = True
+                self.report = {'arbs_found': 1, 'markets_received': 4, 'errors': {}, 'budget': {'remaining': 470}}
+        result = app.scan_now(Fake)
+        self.assertEqual(calls, [True])
+        self.assertEqual(result, {'ok': True, 'arbs_found': 1, 'markets': 4, 'errors': {}, 'credits_left': 470})
+        class Waiting(Fake):
+            def poll(self, manual=False):
+                self.report = {'waiting': 'daily_credit_cap'}
+        self.assertIn('cap', app.scan_now(Waiting)['reason'])
+
+    def test_scan_now_needs_csrf(self):
+        server = make_server(self.cfg, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(2)))
+        with closing(http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as c:
+            c.request('POST', '/api/scan', '{}', {'Content-Type': 'application/json'})
+            self.assertEqual(c.getresponse().status, 403)
+

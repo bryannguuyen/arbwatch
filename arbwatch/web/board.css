@@ -124,3 +124,8 @@ dd .vchip{transform:scale(.85)}
  .leg{grid-template-columns:1fr 66px 28px 48px 60px;gap:6px}
 }
 .status-view .tabs{display:none}
+.scan-btn{height:36px;border:0;border-radius:10px;padding:0 14px;background:var(--pos);color:#06150e;font-weight:700;cursor:pointer}
+.scan-btn:disabled{opacity:.6;cursor:wait}
+.toast{margin:0 22px 12px;padding:10px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--line2)}
+.toast.good{border-color:rgba(61,220,151,.5);color:var(--pos)}.toast.warn{border-color:rgba(242,184,75,.5);color:var(--warm)}
+.toast.hidden{display:none}

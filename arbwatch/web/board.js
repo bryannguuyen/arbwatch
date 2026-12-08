@@ -224,6 +224,31 @@ async function load() {
   }
 }
 
+// ---------- Scan now: one live Odds API scan from your Mac (spends credits, never bets) ----------
+function toast(text, kind = '') {
+  const t = $('#toast'); t.className = 'toast ' + kind; t.textContent = text;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add('hidden'), 9000);
+}
+async function scanNow() {
+  const s = state.data?.settings || {}, left = state.data?.budget?.remaining;
+  if (s.source && s.source !== 'oddsapi') return toast('Scan now only works with source = "oddsapi".', 'warn');
+  const cost = s.credits_per_scan ?? 3;
+  if (!confirm(`Run a live scan now?\n\nUses up to ${cost} Odds API credits${left != null ? ` (${left} left)` : ''}. Sports with no upcoming games are skipped for free.`)) return;
+  const btn = $('#scan'); btn.disabled = true; btn.textContent = 'Scanning…';
+  try {
+    const session = await fetch('/api/session', {cache: 'no-store'});
+    const csrf = (await session.json()).csrf;
+    const res = await fetch('/api/scan', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Arbwatch-CSRF': csrf}, body: '{}'});
+    const r = await res.json();
+    if (!res.ok || !r.ok) toast('Scan skipped: ' + (r.reason || r.error || 'unknown problem'), 'warn');
+    else {
+      const errs = Object.keys(r.errors || {});
+      toast(`Scan done: ${r.arbs_found} arb${r.arbs_found === 1 ? '' : 's'} in ${r.markets} markets` + (r.credits_left != null ? ` · ${r.credits_left} credits left` : '') + (errs.length ? ` · problems with ${errs.map(sportName).join(', ')}` : ''), r.arbs_found ? 'good' : '');
+    }
+  } catch { toast('Could not reach arbwatch. Is the dashboard still running?', 'warn'); }
+  finally { btn.disabled = false; btn.textContent = 'Scan now'; load(); }
+}
+
 // ---------- events ----------
 function setView(v) {
   if (!['arbs', 'near', 'all', 'status'].includes(v)) v = 'arbs';
@@ -244,6 +269,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-close]')) { state.sel = null; document.body.classList.remove('has-detail'); $('#detail').innerHTML = ''; document.querySelectorAll('.card.sel').forEach(c => c.classList.remove('sel')); return; }
   if (t.closest('#menu')) return document.body.classList.toggle('menu-open');
   if (t.closest('#refresh')) return load();
+  if (t.closest('#scan')) return scanNow();
   const c = t.closest('.card');
   if (c) { state.sel = c.dataset.id; renderList(); if (matchMedia('(max-width: 1100px)').matches) $('#detail').scrollIntoView({behavior: 'smooth'}); }
 });

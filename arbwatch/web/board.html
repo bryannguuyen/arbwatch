@@ -29,10 +29,12 @@
    <label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="Search team or sport" autocomplete="off"></label>
    <label class="stake" title="Total amount to split across the legs">Stake $<input id="stake" type="number" min="1" max="100000" step="1" inputmode="decimal"></label>
    <select id="fmt" aria-label="Odds format"><option value="us">American</option><option value="dec">Decimal</option><option value="cents">Cents</option></select>
-   <button class="icon-btn" id="refresh" aria-label="Reload latest scan" title="Reload latest scan">↻</button>
+   <button class="icon-btn" id="refresh" aria-label="Reload the page data" title="Reload the page data">↻</button>
+   <button class="scan-btn" id="scan" title="Ask The Odds API for fresh prices now">Scan now</button>
   </div>
  </header>
  <div class="scanbar" id="scanbar" role="status"></div>
+ <div class="toast hidden" id="toast" role="status"></div>
  <div class="body">
   <section id="list" class="list" tabindex="-1" aria-live="polite"><div class="empty"><p>Loading the latest scan…</p></div></section>
   <aside id="detail" class="detail" aria-label="Selected market"></aside>
