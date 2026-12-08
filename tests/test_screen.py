@@ -77,7 +77,7 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual({l.quote.venue for l in arb.legs}, {'kalshi', 'novig'})
         self.assertLess(arb.implied_sum, 1)
         self.assertGreater(arb.profit, 0)
-        self.assertEqual(sum(l.stake for l in arb.legs), Decimal('100'))
+        self.assertLessEqual(sum(l.stake for l in arb.legs), Decimal('100'))
 
     def test_no_arb_when_prices_overlap(self):
         quotes = self.quotes(book('kalshi', [h2h(1.95, 1.95)]), book('novig', [h2h(1.9, 1.98)]))
@@ -158,6 +158,15 @@ class EvaluateTests(unittest.TestCase):
         q = parse_odds([event([book('kalshi', [h2h(2, 2)])])])[0]
         self.assertEqual(effective_decimal(q, Decimal(0)), Decimal(2))
         self.assertLess(effective_decimal(q, Decimal('0.07')), Decimal(2))
+
+
+class SplitTests(unittest.TestCase):
+    def test_rounded_stakes_never_exceed_total(self):
+        from arbwatch.screen import split
+        for effs in ([Decimal('2.98')] * 3, [Decimal('1.99'), Decimal('2.01')],
+                     [Decimal('3.1'), Decimal('2.9'), Decimal('3.0')]):
+            for unit in (Decimal('1'), Decimal('5')):
+                self.assertLessEqual(sum(split(Decimal('100'), effs, unit)), Decimal('100'))
 
 
 class SettingsTests(unittest.TestCase):

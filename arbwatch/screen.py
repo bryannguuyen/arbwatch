@@ -12,7 +12,7 @@ configured coefficient is never used as a leg (unknown fees fail closed).
 """
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_EVEN
 import hashlib
 import json
 import math
@@ -252,7 +252,8 @@ def usable(q: Quote, s: ScreenSettings, now: float) -> bool:
 def split(total: Decimal, effectives, round_to: Decimal):
     weights = [1 / e for e in effectives]
     whole = sum(weights)
-    return [((total * w / whole) / round_to).to_integral_value(ROUND_HALF_EVEN) * round_to
+    # Round down so the legs never add up to more than the configured stake.
+    return [((total * w / whole) / round_to).to_integral_value(ROUND_FLOOR) * round_to
             for w in weights]
 
 

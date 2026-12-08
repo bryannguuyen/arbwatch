@@ -132,7 +132,7 @@ class Client:
             exc.close()
             hint = {401: 'API key rejected', 422: 'invalid request parameters',
                     429: 'rate or quota limit reached'}.get(code, 'request failed')
-            raise RuntimeError(f'Odds API {hint} (HTTP {code})') from None
+            raise RuntimeError(f'Odds API: {hint} (HTTP {code})') from None
         if len(body) > 20_000_000:
             raise ValueError('Odds API response too large')
         for attr, header in (('remaining', 'x-requests-remaining'),
