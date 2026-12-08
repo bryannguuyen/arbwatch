@@ -210,6 +210,11 @@ class Application:
                 'followups': checks, 'trend': trend, 'timezone': 'UTC',
                 'sampling_note': 'Follow-ups use the next scan after 5/15/30 seconds; actual delays vary. Quotes do not prove fills.'}
 
+    def ledger(self, fn, *args):
+        from .bets import Ledger
+        with closing(sqlite3.connect(self.path, timeout=3)) as db:
+            return getattr(Ledger(db), fn)(*args)
+
     def journal(self, archived=False):
         with closing(self.connect()) as db:
             rows = db.execute('SELECT * FROM journal WHERE archived=? ORDER BY id DESC', (int(archived),)).fetchall()
@@ -321,6 +326,8 @@ def make_server(cfg, port=8765):
                     result = app.history(params, path.path.endswith('samples'))
                 elif path.path == '/api/reports':
                     result = app.reports(integer(params, 'days', 7, 1, 30))
+                elif path.path == '/api/bets':
+                    result = app.ledger('list', bool(integer(params, 'archived', 0, 0, 1)))
                 elif path.path == '/api/journal':
                     result = app.journal(bool(integer(params, 'archived', 0, 0, 1)))
                 elif path.path.startswith(('/api/opportunities/', '/api/samples/')):
@@ -357,6 +364,21 @@ def make_server(cfg, port=8765):
                 path = urlsplit(self.path).path
                 if path == '/api/scan':
                     result = app.scan_now()
+                elif path == '/api/bets':
+                    result = app.ledger('save_bet', raw)
+                elif path.startswith('/api/bets/'):
+                    parts = path.split('/')
+                    oid = int(parts[3])
+                    if len(parts) == 5 and parts[4] == 'archive':
+                        result = app.ledger('archive_bet', oid, raw.get('archived'))
+                    elif len(parts) == 4:
+                        result = app.ledger('save_bet', raw, oid)
+                    else:
+                        return self.send_data({'error': 'Not found'}, 404)
+                elif path == '/api/bankroll':
+                    result = app.ledger('add_transaction', raw)
+                elif path.startswith('/api/bankroll/') and path.endswith('/remove'):
+                    result = app.ledger('remove_transaction', int(path.split('/')[3]))
                 elif path == '/api/journal':
                     result = app.save_journal(raw)
                 elif path.startswith('/api/journal/'):
