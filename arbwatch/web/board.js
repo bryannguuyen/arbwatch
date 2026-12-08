@@ -240,7 +240,7 @@ function toast(text, kind = '') {
 }
 async function scanNow() {
   const s = state.data?.settings || {}, left = state.data?.budget?.remaining;
-  if (s.source && s.source !== 'oddsapi') return toast('Scan now only works with source = "oddsapi".', 'warn');
+  if (s.source && !['oddsapi', 'all'].includes(s.source)) return toast('Scan now only works with source = "oddsapi" or "all".', 'warn');
   const cost = s.credits_per_scan ?? 3;
   if (!confirm(`Run a live scan now?\n\nUses up to ${cost} Odds API credits${left != null ? ` (${left} left)` : ''}. Sports with no upcoming games are skipped for free.`)) return;
   const btn = $('#scan'); btn.disabled = true; btn.textContent = 'Scanning…';

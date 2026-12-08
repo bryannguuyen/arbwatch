@@ -102,6 +102,26 @@ class StoreScopes(unittest.TestCase):
             store.close()
 
 
+class ConcurrentScans(unittest.TestCase):
+    def test_second_process_waits_while_a_scan_is_running(self):
+        from arbwatch.engine import Limits
+        from arbwatch.oddsapi import OddsTracker
+        with tempfile.TemporaryDirectory() as d:
+            settings = OddsSettings(api_key=KEY, sports=('upcoming',))
+            other = OddsTracker(settings, Limits(), Path(d), FakeClient(events()), clock=lambda: NOW)
+            seen = []
+
+            class Racing(FakeClient):
+                def get(self, path, params):
+                    # The dashboard's Scan now lands while the tracker's call is in flight.
+                    seen.append(other.poll(manual=True) or other.report.get('waiting'))
+                    return super().get(path, params)
+
+            OddsTracker(settings, Limits(), Path(d), Racing(events()), clock=lambda: NOW).poll()
+            self.assertEqual(seen, ['scanned_under_a_minute_ago'])
+            self.assertEqual(other.client.calls, [])
+
+
 class RunAll(unittest.TestCase):
     def test_run_once_alerts_odds_arb_alongside_direct_feed(self):
         from contextlib import redirect_stdout

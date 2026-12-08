@@ -343,6 +343,12 @@ class Budget:
             return 'credit_reserve'
         return None
 
+    def claim(self):
+        """Mark a scan as started now. Other processes then see the spacing / 60 s gap."""
+        self.reload()
+        self.state['last_call_at'] = self.clock()
+        self.save()
+
     def next_call_at(self):
         return self.state['last_call_at'] + self.settings.min_minutes_between_calls * 60
 
@@ -392,6 +398,9 @@ class OddsTracker:
                 # Never replace the last real scan with an empty "waiting" report.
                 write_status(path, self.report)
             return []
+        # Claim the call slot on disk before any network call, so the tracker and the
+        # dashboard's Scan now (separate processes) can't both pass the check above.
+        self.budget.claim()
         events, errors, idle = [], {}, []
         for sport in self.settings.sports:
             if sport != 'upcoming':
