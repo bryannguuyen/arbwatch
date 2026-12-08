@@ -18,11 +18,11 @@ novig_alerts = false # true: Novig pairs can alert too (needs novig = true; aler
 
 [oddsapi] # Used when source = "oddsapi". Free key: https://the-odds-api.com
 api_key = "" # Paste your key here. config.toml is never committed; the key is never logged.
-sports = ["upcoming"] # "upcoming" = live + next 8 games across ALL sports, 1 credit per scan.
+sports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl"] # 1 credit each per scan, skipped free when no games. ["upcoming"] = next 8 games in ANY sport for 1 credit.
 markets = ["h2h"] # Add "spreads" and/or "totals"; each one adds 1 credit per scan.
 bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California.
 signal_venues = ["fanduel", "draftkings"] # Shown for comparison only; never a bet leg.
-min_minutes_between_calls = 90 # Free plan is 500 credits/month: about 16 scans a day.
+min_minutes_between_calls = 270 # Free plan is 500 credits/month: about 5 scans a day at 3 credits.
 max_credits_per_day = 16
 min_credits_left = 20 # Stop calling when the monthly balance gets this low.
 max_quote_age_seconds = 60 # Older prices never count toward an arb.

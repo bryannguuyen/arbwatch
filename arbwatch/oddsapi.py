@@ -56,11 +56,12 @@ class OddsApiError(Exception):
 @dataclass(frozen=True)
 class OddsSettings:
     api_key: str = field(default='', repr=False)
-    sports: tuple[str, ...] = ('upcoming',)
+    # CA exchanges price these best. Each costs 1 credit per scan, only when it has games.
+    sports: tuple[str, ...] = ('basketball_nba', 'icehockey_nhl', 'americanfootball_nfl')
     markets: tuple[str, ...] = ('h2h',)
     bet_venues: tuple[str, ...] = arbscan.BET_VENUES
     signal_venues: tuple[str, ...] = ('fanduel', 'draftkings')
-    min_minutes_between_calls: float = 90
+    min_minutes_between_calls: float = 270  # ~5 scans/day of 3 credits on the free plan.
     max_credits_per_day: int = 16
     min_credits_left: int = 20
     max_quote_age_seconds: float = 60

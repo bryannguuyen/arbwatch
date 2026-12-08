@@ -25,8 +25,10 @@ Results go to `data/oddsapi.json` (`python -m arbwatch markets`). With
 ## Credits (free plan: 500 a month)
 
 Cost per scan = sports x markets x (venue groups of 10). The defaults
-(`upcoming`, `h2h`, 6 venues) cost **1 credit**. Calls are spaced by
-`min_minutes_between_calls` (90), capped at `max_credits_per_day` (16) and stop
+(NBA, NHL, NFL, `h2h`, 6 venues) cost **up to 3 credits**; a sport with no games
+left to start is skipped for free. `["upcoming"]` (next 8 games in any sport) costs
+1 credit but is often mostly soccer the CA exchanges don't price. Calls are spaced by
+`min_minutes_between_calls` (270), capped at `max_credits_per_day` (16) and stop
 when the API reports fewer than `min_credits_left` (20). The budget is kept in
 `data/oddsapi-budget.json`, so restarting the daemon cannot burst through it.
 A failed call is never retried right away. `odds-sports` is free.

@@ -164,7 +164,8 @@ class Engine(unittest.TestCase):
 class Settings(unittest.TestCase):
     def test_defaults_cost_one_credit(self):
         s = load_settings({'api_key': KEY}, required=True)
-        self.assertEqual(s.cost_per_cycle, 1)
+        self.assertEqual(s.cost_per_cycle, 3)
+        self.assertEqual(load_settings({'api_key': KEY, 'sports': ['upcoming']}, required=True).cost_per_cycle, 1)
         self.assertEqual(s.bookmakers, ('kalshi', 'polymarket_us', 'novig', 'prophetx', 'fanduel', 'draftkings'))
 
     def test_key_hidden_from_repr(self):
@@ -200,7 +201,7 @@ class Settings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'config.toml'
             path.write_text(f'source = "oddsapi"\npoll_seconds = 5\n[oddsapi]\napi_key = "{KEY}"\n'
-                            'markets = ["h2h", "totals"]\n[oddsapi.fees]\nnovig = "0.05"\n')
+                            'sports = ["upcoming"]\nmarkets = ["h2h", "totals"]\n[oddsapi.fees]\nnovig = "0.05"\n')
             with mock.patch.dict(os.environ, {}, clear=True):
                 cfg = load(path)
             self.assertEqual(cfg.source, 'oddsapi')
@@ -245,6 +246,7 @@ class Tracking(unittest.TestCase):
         self.dir.cleanup()
 
     def tracker(self, client, **overrides):
+        overrides.setdefault('sports', ('upcoming',))
         settings = OddsSettings(api_key=KEY, **overrides)
         limits = Limits(min_profit=Decimal('0.50'), min_roi=Decimal('0.01'))
         return OddsTracker(settings, limits, self.data, client, clock=lambda: self.now[0])
@@ -280,7 +282,7 @@ class Tracking(unittest.TestCase):
         self.assertEqual(restarted.poll(), [])
         self.assertEqual(len(client.calls), 1)
         self.assertEqual(restarted.report['waiting'], 'waiting_between_calls')
-        self.now[0] += 90 * 60
+        self.now[0] += 270 * 60
         restarted.poll()
         self.assertEqual(len(client.calls), 2)
 
@@ -293,7 +295,7 @@ class Tracking(unittest.TestCase):
         self.assertEqual(len(client.calls), 2)
         self.assertEqual(t.report['waiting'], 'daily_credit_cap')
         low = FakeClient(events(), remaining=21)
-        t2 = OddsTracker(OddsSettings(api_key=KEY, min_minutes_between_calls=1), Limits(),
+        t2 = OddsTracker(OddsSettings(api_key=KEY, sports=('upcoming',), min_minutes_between_calls=1), Limits(),
                          self.data / 'b', low, clock=lambda: self.now[0])
         t2.poll()
         self.now[0] += 120
@@ -348,7 +350,7 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'config.toml'
             path.write_text(f'source = "oddsapi"\nrole = "primary"\npoll_seconds = 5\n'
-                            f'[oddsapi]\napi_key = "{KEY}"\nmax_quote_age_seconds = 600\n')
+                            f'[oddsapi]\napi_key = "{KEY}"\nsports = ["upcoming"]\nmax_quote_age_seconds = 600\n')
             fake = FakeClient(events())
             out = io.StringIO()
             with mock.patch.dict(os.environ, {}, clear=True), \
