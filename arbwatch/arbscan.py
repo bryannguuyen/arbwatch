@@ -86,11 +86,15 @@ class MarketGroup:
     line: str  # '' for h2h; the home-team spread or the total line
     outcomes: tuple[str, ...]
     quotes: tuple[Quote, ...]
+    # False when the outcomes are not a known complete set (Over/Under, Yes/No,
+    # both teams, or both teams + Draw), e.g. a scorer list. Never an arb.
+    shape_ok: bool = True
 
     @property
     def label(self):
         names = {'h2h': 'moneyline', 'spreads': 'spread', 'totals': 'total'}
-        return names.get(self.market, self.market) + (f' {self.line}' if self.line else '')
+        name = names.get(self.market, self.market.replace('_', ' '))
+        return name + (f' {self.line}' if self.line else '')
 
 
 @dataclass(frozen=True)
@@ -199,7 +203,10 @@ def blockers(group: MarketGroup, settings: Settings, now: float) -> list[str]:
     found = []
     if len(group.outcomes) < 2:
         found.append('incomplete_outcomes')
-    if group.market == 'h2h' and group.sport.startswith('soccer_') and 'Draw' not in group.outcomes:
+    if not group.shape_ok:
+        found.append('unsupported_market_shape')
+    if (((group.market == 'h2h' and group.sport.startswith('soccer_')) or '3_way' in group.market)
+            and 'Draw' not in group.outcomes):
         found.append('three_way_draw_missing')
     if now >= group.commence_at and not settings.include_live:
         found.append('in_play')

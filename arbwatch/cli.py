@@ -276,7 +276,9 @@ def main(argv=None):
                 line += (f" | Odds API key set | {o.cost_per_cycle} credit(s) per scan, "
                          + (f"every {o.min_minutes_between_calls:g} min" if o.auto_scan else 'only on Scan now')
                          + f", max {o.max_credits_per_day}/day"
-                         f" | alerts {'ON' if o.alerts else 'off'}")
+                         + (f" | props/extra markets: {'all' if o.extra_markets == ('all',) else ', '.join(o.extra_markets)}"
+                            f" (up to {o.max_events_per_scan} games)" if o.extra_markets else '')
+                         + f" | alerts {'ON' if o.alerts else 'off'}")
             if cfg.source in ('live', 'all'):
                 lv = cfg.live
                 direct = lv.alert_policy == 'conditional' and lv.fee_profile == 'standard_direct'

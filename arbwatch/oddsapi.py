@@ -37,7 +37,7 @@ HOST = 'https://api.the-odds-api.com'
 KEY_ENV = 'ARBWATCH_ODDS_API_KEY'
 MAX_BYTES = 5_000_000
 MARKETS = ('h2h', 'spreads', 'totals')
-BOOK_KEY = re.compile(r'[a-z0-9_]{2,40}')
+BOOK_KEY = re.compile(r'[a-z0-9_]{2,60}')
 SPORT_KEY = re.compile(r'[a-z0-9_]{2,60}')
 # Venue websites whose links may appear in alerts (domain or a subdomain).
 LINK_DOMAINS = {
@@ -68,6 +68,10 @@ class OddsSettings:
     include_live: bool = False
     alerts: bool = False
     auto_scan: bool = True  # False: only the dashboard's Scan now spends credits.
+    # Player props, game props, periods, alternates: fetched one game at a time.
+    # ('all',) = every market at least two bet venues offer for that game.
+    extra_markets: tuple[str, ...] = ()
+    max_events_per_scan: int = 10
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
     max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
 
@@ -93,7 +97,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         raise ValueError('oddsapi must be a TOML table')
     known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues',
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
-             'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake'}
+             'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
+             'extra_markets', 'max_events_per_scan'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -116,6 +121,13 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     markets = keys('markets', defaults.markets, BOOK_KEY)
     if set(markets) - set(MARKETS):
         raise ValueError('oddsapi.markets supports h2h, spreads and totals')
+    extra = raw.get('extra_markets', [])
+    if extra == 'all':
+        extra = ('all',)
+    else:
+        extra = keys('extra_markets', (), BOOK_KEY, allow_empty=True)
+        if 'all' in extra:
+            raise ValueError('oddsapi.extra_markets: use "all" on its own, or a list of market keys')
     bet = keys('bet_venues', defaults.bet_venues, BOOK_KEY)
     if set(bet) - set(arbscan.BET_VENUES):
         # FanDuel/DraftKings sportsbooks are not legal in California.
@@ -161,7 +173,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         number('min_credits_left', 0, 1_000_000, integer=True),
         number('max_quote_age_seconds', 10, 600),
         raw.get('include_live', False), raw.get('alerts', False), raw.get('auto_scan', True),
-        fees, max_stake)
+        extra_markets=extra, max_events_per_scan=number('max_events_per_scan', 1, 100, integer=True),
+        fees=fees, max_stake=max_stake)
     if len(settings.bookmakers) > 10:
         raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
     if settings.cost_per_cycle > settings.max_credits_per_day:
@@ -198,8 +211,24 @@ def iso_seconds(value) -> float:
     return parsed.timestamp()
 
 
+def wants(settings, kind) -> bool:
+    if kind in settings.markets:
+        return True
+    extra = settings.extra_markets
+    return extra == ('all',) or kind in extra
+
+
+def known_shape(names: set, home, away) -> bool:
+    """A complete set of outcomes: only then can best prices across venues form an arb."""
+    return (names in ({'Over', 'Under'}, {'Yes', 'No'}, {home, away}, {home, away, 'Draw'})
+            and None not in names)
+
+
 def groups(events: list, settings: OddsSettings) -> tuple[list[MarketGroup], int]:
-    """Normalize /odds events into outcome groups. Returns (groups, skipped quotes)."""
+    """Normalize /odds and /events/{id}/odds events into outcome groups.
+    Returns (groups, skipped quotes). Featured markets (h2h, spreads, totals) and
+    extra markets (player props, game props, periods, alternates) share one rule:
+    outcomes are grouped by market, player/team (description) and line."""
     wanted = set(settings.bookmakers)
     found, skipped = [], 0
     for event in events:
@@ -211,31 +240,39 @@ def groups(events: list, settings: OddsSettings) -> tuple[list[MarketGroup], int
             raise ValueError('Malformed event identity')
         commence = iso_seconds(event.get('commence_time'))
         title = f'{away} @ {home}' if home and away else str(event.get('sport_title', sport))
-        by_group = {}
+        by_group, raw_names = {}, {}
         for book in event.get('bookmakers') or []:
             venue = book.get('key')
             if venue not in wanted:
                 continue
             for market in book.get('markets') or []:
                 kind = market.get('key')
-                if kind not in settings.markets:
+                if not isinstance(kind, str) or not wants(settings, kind):
                     continue
                 for outcome in market.get('outcomes') or []:
                     try:
                         name, point = outcome['name'], outcome.get('point')
+                        who = outcome.get('description')
                         if not isinstance(name, str) or not name:
                             raise ValueError('Missing outcome name')
-                        if kind == 'h2h':
-                            line, label = '', name
-                        elif kind == 'totals':
-                            line = str(money(point))
-                            label = f'{name} {line}'
-                        else:  # spreads: group by the home team's line
+                        if who is not None and (not isinstance(who, str) or not who):
+                            raise ValueError('Bad outcome description')
+                        if 'spreads' in kind and who is None:
+                            # Spreads (incl. alternates, periods): group by the home team's line.
                             if name not in (home, away):
                                 raise ValueError('Unknown spread team')
                             p = money(point)
                             line = str(p if name == home else -p)
                             label = f'{name} {"+" if p > 0 else ""}{p}'
+                        elif who is not None:
+                            # Player/team props: one group per player, stat and line.
+                            line = who + ('' if point is None else f' {money(point)}')
+                            label = f'{who} {name}' + ('' if point is None else f' {money(point)}')
+                        elif point is not None:
+                            line = str(money(point))
+                            label = f'{name} {line}'
+                        else:
+                            line, label = '', name
                         quote = Quote(venue, label, money(outcome['price']),
                                       iso_seconds(market.get('last_update') or book.get('last_update')),
                                       arbscan.parse_limit(outcome.get('bet_limit')),
@@ -246,10 +283,13 @@ def groups(events: list, settings: OddsSettings) -> tuple[list[MarketGroup], int
                         skipped += 1
                         continue
                     by_group.setdefault((kind, line), []).append(quote)
+                    raw_names.setdefault((kind, line), set()).add(name)
         for (kind, line), quotes in by_group.items():
             outcomes = tuple(dict.fromkeys(q.outcome for q in quotes))
+            names = raw_names[(kind, line)]
+            ok = known_shape(names, home, away) or kind in MARKETS
             found.append(MarketGroup(event_id, sport, title, commence, kind, line, outcomes,
-                                     tuple(quotes)))
+                                     tuple(quotes), ok))
     return found, skipped
 
 
@@ -356,6 +396,14 @@ class Budget:
         self.state['last_call_at'] = self.clock()
         self.save()
 
+    def allows(self, cost: int) -> bool:
+        """Daily cap and reserve only, for the extra per-game calls inside one scan."""
+        self.reload()
+        s = self.state
+        credits = s['credits_today'] if s['day'] == self.today() else 0
+        return (credits + cost <= self.settings.max_credits_per_day
+                and (s['remaining'] is None or s['remaining'] - cost >= self.settings.min_credits_left))
+
     def next_call_at(self):
         return self.state['last_call_at'] + self.settings.min_minutes_between_calls * 60
 
@@ -442,6 +490,7 @@ class OddsTracker:
                 self.budget.spend(self.settings.cost_per_sport, {})
             except (ValueError, TypeError) as exc:
                 errors[sport] = type(exc).__name__
+        extra_skipped = self.extra_markets(events, errors) if self.settings.extra_markets else None
         if manual and errors and not events:
             # A failed Scan now keeps the last good scan on the board.
             self.report = {**self.report, 'waiting': next(iter(errors.values()))}
@@ -451,8 +500,69 @@ class OddsTracker:
             self.budget.spend(0, {})  # Space out even free checks.
         arbs = self.evaluate(events, errors, self.clock())
         self.report['sports_without_games'] = idle
+        if extra_skipped is not None:
+            self.report['extra_markets'] = extra_skipped
         write_status(self.data_dir / 'oddsapi.json', self.report)
         return arbs
+
+    def extra_markets(self, events: list, errors: dict) -> dict:
+        """Per-game props and other non-featured markets. Appends to events.
+        Each game costs 1 credit to list its markets, then 1 per market fetched;
+        only markets at least two bet venues offer are fetched (others can't arb)."""
+        s, now = self.settings, self.clock()
+        games = {}
+        for e in events:
+            try:
+                start = iso_seconds(e.get('commence_time'))
+                if isinstance(e.get('id'), str) and isinstance(e.get('sport_key'), str) \
+                        and (s.include_live or start > now):
+                    games.setdefault(e['id'], (start, e['sport_key']))
+            except (ValueError, AttributeError):
+                continue
+        order = sorted(games.items(), key=lambda kv: kv[1][0])[:s.max_events_per_scan]
+        stats = {'games_checked': 0, 'markets_fetched': 0, 'stopped': None}
+        bet = set(s.bet_venues)
+        for event_id, (_, sport) in order:
+            if not self.budget.allows(1):
+                stats['stopped'] = 'credit_cap'
+                break
+            base = f'/v4/sports/{sport}/events/{event_id}'
+            try:
+                listing, quota, _, _ = self.client.get(base + '/markets', {
+                    'bookmakers': ','.join(s.bookmakers), 'dateFormat': 'iso'})
+                self.budget.spend(1, quota)
+                offered = {}
+                for book in (listing or {}).get('bookmakers') or []:
+                    if book.get('key') in bet:
+                        for m in book.get('markets') or []:
+                            if isinstance(m.get('key'), str):
+                                offered.setdefault(m['key'], set()).add(book['key'])
+                keys = sorted(k for k, venues in offered.items()
+                              if len(venues) >= 2 and k not in s.markets and BOOK_KEY.fullmatch(k)
+                              and (s.extra_markets == ('all',) or k in s.extra_markets))
+                stats['games_checked'] += 1
+                if not keys:
+                    continue
+                if not self.budget.allows(len(keys)):
+                    stats['stopped'] = 'credit_cap'
+                    break
+                data, quota, _, _ = self.client.get(base + '/odds', {
+                    'markets': ','.join(keys), 'bookmakers': ','.join(s.bookmakers),
+                    'oddsFormat': 'decimal', 'dateFormat': 'iso',
+                    'includeLinks': 'true', 'includeBetLimits': 'true'})
+                self.budget.spend(len(keys), quota)
+                if not isinstance(data, dict):
+                    raise OddsApiError('Unexpected event odds response')
+                events.append(data)
+                stats['markets_fetched'] += len(keys)
+            except OddsApiError as exc:
+                errors[f'{sport} props'] = str(exc)
+                self.budget.spend(1, {})
+                break
+            except (ValueError, TypeError, AttributeError) as exc:
+                errors[f'{sport} props'] = type(exc).__name__
+                break
+        return stats
 
     def has_games(self, sport) -> bool:
         """Free /events check: any game not yet started (or any game with include_live)."""

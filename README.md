@@ -128,6 +128,12 @@ credit budget, fee estimates and what can go wrong.
   Polymarket US, Novig and ProphetX, with FanDuel/DraftKings as signals only. These alert
   with `[oddsapi] alerts = true`.
 
+Game lines: `markets = ["h2h", "spreads", "totals"]`. Player props, game props, quarter/half
+lines and alternate lines: `extra_markets = "all"` (or a list of market keys). Those are fetched
+per game, and only markets at least two bet venues offer are paid for. Outcome sets that aren't
+complete (Over/Under, Yes/No, both teams, or both teams + Draw), like first-scorer lists, never
+count as arbs.
+
 Set `[oddsapi] auto_scan = false` to stop timed Odds API scans: credits are then only
 spent when you press **Scan now** on the dashboard, and that scan sends phone alerts for
 its arbs too (same dedup, so an unchanged arb doesn't ping twice).

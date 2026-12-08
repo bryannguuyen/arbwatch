@@ -29,6 +29,10 @@ max_quote_age_seconds = 60 # Older prices never count toward an arb.
 include_live = false # true also checks games already in progress (riskier).
 alerts = false # true: send ntfy alerts for arbs that pass [risk] min_profit/min_roi.
 auto_scan = true # false: never scan on a timer; only the dashboard's Scan now button scans (and alerts).
+extra_markets = [] # Player props, game props, quarters/halves, alternate lines: "all", or keys like ["player_points", "alternate_spreads"].
+# Fetched one game at a time: 1 credit per game to list its markets, then 1 per market that at least
+# two bet venues offer (markets only one venue has can't arb, so they're skipped for free).
+max_events_per_scan = 10 # Earliest games first. Raise max_credits_per_day to match.
 # [oddsapi.max_stake] # Optional: your own per-venue stake ceiling in dollars (e.g. a ProphetX or
 # Novig account limit). Arbs shrink to fit and the alert says which limit capped them.
 # prophetx = "250"
