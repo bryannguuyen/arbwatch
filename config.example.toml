@@ -42,6 +42,7 @@ momentum_window_minutes = 30 # Only compare with a scan this recent. Press Scan 
 momentum_alerts = false # true: phone alerts for momentum plays (needs alerts = true). NOT risk-free.
 middle_max_loss = "0.05" # Middles: show pairs whose usual result (one bet wins) costs at most 5% of the stake.
 middle_alerts = false # true: phone alerts for middles (needs alerts = true).
+# dfs_venues = ["prizepicks", "underdog", "pick6", "parlayplay"] # Pick'em apps for Fantasy props/Optimizer (never bet or alerted). Adding "dabble_us_dfs" needs a paid plan and makes 11 books, which doubles every odds call. Betr has no feed.
 # [oddsapi.max_stake] # Optional: your own per-venue stake ceiling in dollars (e.g. a ProphetX or
 # Novig account limit). Arbs shrink to fit and the alert says which limit capped them.
 # prophetx = "250"

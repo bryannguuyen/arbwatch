@@ -180,7 +180,9 @@ class Settings(unittest.TestCase):
         s = load_settings({'api_key': KEY}, required=True)
         self.assertEqual(s.cost_per_cycle, 3)
         self.assertEqual(load_settings({'api_key': KEY, 'sports': ['upcoming']}, required=True).cost_per_cycle, 1)
-        self.assertEqual(s.bookmakers, ('kalshi', 'polymarket_us', 'novig', 'prophetx', 'fanduel', 'draftkings'))
+        self.assertEqual(s.bookmakers, ('kalshi', 'polymarket_us', 'novig', 'prophetx', 'fanduel', 'draftkings',
+                                        'prizepicks', 'underdog', 'pick6', 'parlayplay'))
+        self.assertEqual(s.book_groups, 1)
 
     def test_key_hidden_from_repr(self):
         s = load_settings({'api_key': KEY}, required=True)
@@ -199,7 +201,7 @@ class Settings(unittest.TestCase):
             {'bet_venues': ['fanduel']},  # Not legal to bet in California.
             {'bet_venues': ['kalshi'], 'signal_venues': ['kalshi']},
             {'markets': ['player_points']},
-            {'signal_venues': ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']},
+            {'signal_venues': ['a%d' % i for i in range(1, 14)]}, {'dfs_venues': ['betr']},
             {'sports': ['upcoming'] * 2},
             {'max_credits_per_day': 1, 'markets': ['h2h', 'totals']},
             {'fees': {'betmgm': '0.1'}},
@@ -289,7 +291,8 @@ class Tracking(unittest.TestCase):
         self.assertIn('oddsapi_alerts_disabled', report['alert_blockers'])
         self.assertEqual(report['groups'][0]['title'], 'Los Angeles Lakers @ Boston Celtics')
         _, params = client.calls[0]
-        self.assertEqual(params['bookmakers'], 'kalshi,polymarket_us,novig,prophetx,fanduel,draftkings')
+        self.assertEqual(params['bookmakers'], 'kalshi,polymarket_us,novig,prophetx,fanduel,draftkings,'
+                                               'prizepicks,underdog,pick6,parlayplay')
         self.assertNotIn(KEY, (self.data / 'oddsapi.json').read_text())
         # Every quote is saved for the dashboard's odds-by-venue table; only bet venues keep links.
         top = report['groups'][0]

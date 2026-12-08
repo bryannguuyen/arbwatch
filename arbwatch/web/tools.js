@@ -430,3 +430,126 @@ document.addEventListener('input', e => {
   if (t.dataset?.pc) { PC.prices[PC.id + '|' + t.dataset.pc] = t.value; return renderList(); }
   if (t.id === 'w-min') { W.min = Math.max(50, Number(t.value) || 1000); }
 });
+
+// ---------- Fantasy props (pick'em) + Optimizer ----------
+// Gross payout multipliers: [all correct, one miss, two misses]. PrizePicks' standard rates
+// (help center, Dec 2026). Other apps start from the same table: check your app and edit.
+const PP = {
+  'Power 2': [3], 'Power 3': [6], 'Power 4': [10], 'Power 5': [20], 'Power 6': [37.5],
+  'Flex 3': [3, 1], 'Flex 4': [6, 1.5], 'Flex 5': [10, 2, 0.4], 'Flex 6': [25, 2, 0.4],
+};
+const DFS = [
+  {key: 'prizepicks', name: 'PrizePicks', feed: true}, {key: 'underdog', name: 'Underdog', feed: true},
+  {key: 'pick6', name: 'DK Pick6', feed: true}, {key: 'dabble_us_dfs', name: 'Dabble', feed: true},
+  {key: 'betr', name: 'Betr Picks', feed: false}, {key: 'parlayplay', name: 'ParlayPlay', feed: true},
+];
+const F = {app: 'prizepicks', slip: 'Flex 5', entry: 10, pay: {}};
+try { Object.assign(F, JSON.parse(localStorage.getItem('aw-fantasy') || '{}')); } catch {}
+const saveF = () => { try { localStorage.setItem('aw-fantasy', JSON.stringify(F)); } catch {} };
+const payouts = (app, slip) => F.pay[app + '|' + slip] || PP[slip];
+const slipSize = slip => Number(slip.split(' ')[1]);
+function choose(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; }
+// Chance distribution of how many legs hit, legs independent.
+function hitDist(ps) {
+  let d = [1];
+  for (const p of ps) { const n = new Array(d.length + 1).fill(0); d.forEach((v, k) => { n[k] += v * (1 - p); n[k + 1] += v * p; }); d = n; }
+  return d;
+}
+function slipEV(ps, mult) {
+  const d = hitDist(ps), n = ps.length;
+  return mult.reduce((s, m, miss) => s + (d[n - miss] || 0) * m, 0) - 1;
+}
+function breakEven(n, mult) {
+  let lo = 0.2, hi = 0.99;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; slipEV(new Array(n).fill(mid), mult) > 0 ? hi = mid : lo = mid; }
+  return hi;
+}
+function fantasyLegs(all) {
+  const app = DFS.find(a => a.key === F.app) || DFS[0];
+  const out = [];
+  for (const g of all) {
+    if (!isProp(g) || /_alternate$/.test(g.market_key)) continue;
+    if (state.when === 'live' ? !g.live : g.live) continue;
+    for (const o of g.outcomes || []) {
+      const fp = fairOf(g, o), side = sideOf(o);
+      if (!fp || !['over', 'under'].includes(side)) continue;
+      const offered = (g.quotes || []).some(q => q.venue === app.key && q.outcome === o);
+      if (app.feed && !offered) continue;
+      const books = (g.quotes || []).filter(q => q.role === 'signal').map(q => q.venue);
+      out.push({g, o, p: fp, side, player: playerOf(g), stat: statOf(g), point: pointOf(g), books: [...new Set(books)], check: !app.feed});
+    }
+  }
+  return out.sort((a, b) => b.p - a.p);
+}
+function bestSlip(legs, n) {
+  const pick = [], seen = new Set();
+  for (const l of legs) { if (seen.has(l.player)) continue; seen.add(l.player); pick.push(l); if (pick.length === n) break; }
+  return pick.length === n ? pick : null;
+}
+function appChips() {
+  return `<div class="chips">${DFS.map(a => `<button class="chip ${F.app === a.key ? 'on' : ''}" data-t="fapp" data-v="${a.key}">${chip(a.key)} ${esc(a.name)}</button>`).join('')}</div>
+   <div class="chips"><small>SLIP</small>${Object.keys(PP).map(k => `<button class="chip ${F.slip === k ? 'on' : ''}" data-t="fslip" data-v="${k}">${k}-pick</button>`).join('')}</div>`;
+}
+const legRow = (l, need) => `<tr><td><b>${esc(l.player)}</b><br><small class="muted">${esc(l.g.title)}</small></td><td class="side-${l.side}">${esc(cap(l.side))} ${esc(l.point ?? '')} ${esc(statName(l.stat))}</td>
+  <td><b>${(l.p * 100).toFixed(1)}%</b></td><td>${(need * 100).toFixed(1)}%</td><td class="${l.p > need ? 'pos' : 'muted'}">${l.p > need ? '+EV' : 'Skip'}</td>
+  <td class="muted">${esc(l.books.map(v => venue(v).short).join(', '))}${l.check ? ' · check line in app' : ''}</td></tr>`;
+TOOLS.fantasy = {
+  title: 'Fantasy props', noTabs: false,
+  count: all => { const legs = fantasyLegs(all), need = breakEven(slipSize(F.slip), payouts(F.app, F.slip)); return legs.filter(l => l.p > need).length; },
+  mount: () => '<div class="tool" id="fantasy"></div>',
+  update(el, all) {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const app = DFS.find(a => a.key === F.app), n = slipSize(F.slip), mult = payouts(F.app, F.slip), need = breakEven(n, mult);
+    const legs = fantasyLegs(all), plus = legs.filter(l => l.p > need);
+    const missing = app.feed && !(state.data?.report?.dfs_venues || []).includes(app.key);
+    el.querySelector('#fantasy').innerHTML = `<p class="note">Each pick's hit chance is the fair price from FanDuel/DraftKings with their cut removed, on the <b>same line</b>. A pick is +EV when its hit chance beats what the slip needs to break even. ${app.feed ? '' : `${esc(app.name)} has no price feed, so these are the reference books' lines: check ${esc(app.name)} posts the same line before you add a pick.`}</p>
+      ${appChips()}
+      <p class="note">${esc(app.name)} ${esc(F.slip)}-pick pays <b>${esc(mult.map(m => m + 'x').join(' / '))}</b> (all correct / one miss / two misses) → each pick needs <b>${(need * 100).toFixed(1)}%</b>. <label>Edit payouts <input class="payout" data-t2="fpay" value="${esc(mult.join(', '))}"></label></p>
+      ${missing ? `<p class="note warn">${esc(app.name)} isn't in your scan. Add it to dfs_venues under [oddsapi] in config.toml${app.key === 'dabble_us_dfs' ? ' (Dabble needs a paid Odds API plan and pushes you past 10 books, so every odds call costs double)' : ''}.</p>` : ''}
+      ${!legs.length ? empty('No picks yet', 'Pick\'em lines come with player props: set extra_markets = "all" under [oddsapi], then Scan now.')
+        : `<h2 class="t-h">${plus.length} +EV pick${plus.length === 1 ? '' : 's'} <small>of ${legs.length} with a fair price</small></h2><table class="ptable"><thead><tr><th>Player</th><th>Pick</th><th>Hits</th><th>Needs</th><th></th><th>Fair from</th></tr></thead><tbody>${legs.slice(0, 150).map(l => legRow(l, need)).join('')}</tbody></table>`}`;
+  },
+};
+TOOLS.optimizer = {
+  title: 'Optimizer', noTabs: false,
+  count: () => null,
+  mount: () => '<div class="tool" id="optimizer"></div>',
+  update(el, all) {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const app = DFS.find(a => a.key === F.app), legs = fantasyLegs(all);
+    const formats = Object.keys(PP).map(k => {
+      const n = slipSize(k), slip = bestSlip(legs, n), mult = payouts(F.app, k);
+      return {k, n, slip, mult, need: breakEven(n, mult), ev: slip ? slipEV(slip.map(l => l.p), mult) : null};
+    });
+    const best = formats.filter(f => f.ev != null).sort((a, b) => b.ev - a.ev)[0];
+    const sel = formats.find(f => f.k === F.slip);
+    const show = sel?.slip ? sel : best;
+    const dist = show?.slip ? hitDist(show.slip.map(l => l.p)) : null;
+    el.querySelector('#optimizer').innerHTML = `<p class="note">Builds the slip from the highest hit-chance picks on ${esc(app.name)} (one pick per player) and works out its expected return for every slip type. Picks are treated as independent; two picks from the same game can move together.</p>
+      ${appChips()}
+      <label class="form promo-form"><span>Entry $</span><input id="f-entry" type="number" min="1" step="1" value="${esc(F.entry)}"></label>
+      ${!legs.length ? empty('No picks to build from', 'Set extra_markets = "all" under [oddsapi], then Scan now.') : `
+      <section class="panel"><h3>Every slip type with your best picks</h3><table class="ptable"><thead><tr><th>Slip</th><th>Pays</th><th>Needs / pick</th><th>Expected return</th><th>Avg profit on ${money(F.entry)}</th></tr></thead><tbody>
+      ${formats.map(f => `<tr class="fmt-row ${f === show ? 'on' : ''}" data-t="fslip" data-v="${f.k}"><td>${esc(f.k)}-pick${f === best && f.ev > 0 ? ' <b class="pos">best</b>' : ''}</td><td>${esc(f.mult.map(m => m + 'x').join(' / '))}</td><td>${(f.need * 100).toFixed(1)}%</td>
+        <td class="${f.ev > 0 ? 'pos' : 'neg'}">${f.ev == null ? 'not enough picks' : pctTxt(f.ev)}</td><td>${f.ev == null ? '—' : money(F.entry * f.ev, true)}</td></tr>`).join('')}</tbody></table></section>
+      ${show?.slip ? `<section class="panel"><h3>${esc(app.name)} ${esc(show.k)}-pick slip · ${pctTxt(show.ev)} expected</h3><table class="ptable"><thead><tr><th>Player</th><th>Pick</th><th>Hits</th><th>Needs</th><th></th><th>Fair from</th></tr></thead><tbody>${show.slip.map(l => legRow(l, show.need)).join('')}</tbody></table>
+        <p class="note">Chance all ${show.n} hit: <b>${(dist[show.n] * 100).toFixed(1)}%</b>${show.mult.length > 1 ? ` · exactly one miss: <b>${(dist[show.n - 1] * 100).toFixed(1)}%</b>` : ''}${show.mult.length > 2 ? ` · two misses: <b>${(dist[show.n - 2] * 100).toFixed(1)}%</b>` : ''}. Expected profit ${money(F.entry * show.ev, true)} on ${money(F.entry)}. Not a guarantee.</p></section>` : ''}`}`;
+  },
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-t]');
+  if (!t) return;
+  if (t.dataset.t === 'fapp') F.app = t.dataset.v;
+  else if (t.dataset.t === 'fslip') F.slip = t.dataset.v;
+  else return;
+  saveF(); e.stopPropagation(); renderList();
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset?.t2 === 'fpay') {
+    const nums = t.value.split(/[,\s/]+/).map(Number).filter(x => isFinite(x) && x >= 0);
+    if (nums.length && nums[0] > 1 && nums.length <= 3) F.pay[F.app + '|' + F.slip] = nums; else delete F.pay[F.app + '|' + F.slip];
+    saveF(); renderList();
+  }
+  if (t.id === 'f-entry') { F.entry = Math.max(1, Number(t.value) || 10); saveF(); renderList(); }
+});

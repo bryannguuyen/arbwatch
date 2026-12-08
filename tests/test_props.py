@@ -121,11 +121,11 @@ class Tracking(unittest.TestCase):
         paths = [p for p, _ in client.calls]
         self.assertIn('/v4/sports/basketball_nba/events/nba1/markets', paths)
         odds_call = next(params for p, params in client.calls if p.endswith('/events/nba1/odds'))
-        # player_assists: only Kalshi (FanDuel is reference only), so it is not paid for.
-        self.assertEqual(odds_call['markets'], 'player_first_basket,player_points')
+        # player_assists: Kalshi + FanDuel (reference) is enough for +EV, so it is fetched too.
+        self.assertEqual(odds_call['markets'], 'player_assists,player_first_basket,player_points')
         self.assertIn('player_points', {a.group.market for a in arbs})
         stats = t.report['extra_markets']
-        self.assertEqual(stats['markets_fetched'], 2 * stats['games_checked'])
+        self.assertEqual(stats['markets_fetched'], 3 * stats['games_checked'])
 
     def test_credit_cap_stops_prop_calls(self):
         t, client, _ = self.run_scan()
@@ -144,3 +144,30 @@ class Tracking(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PickEm(unittest.TestCase):
+    def test_dfs_quotes_are_reference_rows_only(self):
+        t0 = '2026-12-09T18:00:00Z'
+        mk = lambda o, u: [{'key': 'player_points', 'last_update': t0, 'outcomes': [
+            {'name': 'Over', 'description': 'Ja Morant', 'price': o, 'point': '24.5'},
+            {'name': 'Under', 'description': 'Ja Morant', 'price': u, 'point': '24.5'}]}]
+        ev = [{'id': 'nba9', 'sport_key': 'basketball_nba', 'commence_time': '2026-12-10T00:30:00Z',
+               'home_team': 'Memphis Grizzlies', 'away_team': 'San Antonio Spurs', 'bookmakers': [
+                   {'key': 'prizepicks', 'last_update': t0, 'markets': mk('9.0', '9.0')},
+                   {'key': 'fanduel', 'last_update': t0, 'markets': mk('1.70', '2.20')}]}]
+        with tempfile.TemporaryDirectory() as d:
+            s = OddsSettings(api_key=KEY, sports=('upcoming',), extra_markets=('all',), max_quote_age_seconds=600,
+                             alerts=True, ev_alerts=True)
+            t = OddsTracker(s, Limits(), Path(d), PropsClient(events()), clock=lambda: NOW)
+            alerts = t.evaluate(ev, {}, NOW)
+        row = t.report['groups'][0]
+        self.assertEqual({q['venue']: q['role'] for q in row['quotes']}, {'prizepicks': 'dfs', 'fanduel': 'signal'})
+        self.assertEqual(row['ev'], [])  # 9.0 on PrizePicks is never a bet or an alert.
+        self.assertEqual(alerts, [])
+        self.assertIsNotNone(row['fair_probability'])
+
+    def test_dabble_doubles_prop_cost(self):
+        s = load_settings({'api_key': KEY, 'dfs_venues': ['prizepicks', 'underdog', 'pick6', 'parlayplay', 'dabble_us_dfs']},
+                          required=True)
+        self.assertEqual(s.book_groups, 2)

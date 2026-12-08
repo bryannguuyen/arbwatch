@@ -191,3 +191,7 @@ table.screen td.plus{color:var(--pos);font-weight:700}
 .search.wide{max-width:520px}.search.wide input{width:100%}
 input.cents{width:80px;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;height:30px;padding:0 8px;color:var(--text)}
 #pc-list{display:flex;flex-wrap:wrap;gap:6px}
+.v-dfs{background:#3b2f5c;color:#d9c8ff}
+.slip{display:flex;flex-direction:column;gap:6px}
+.fmt-row td{cursor:pointer}.fmt-row.on td{background:rgba(45,140,240,.12)}
+input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;height:28px;padding:0 6px;color:var(--text)}

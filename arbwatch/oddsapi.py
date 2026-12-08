@@ -39,6 +39,7 @@ KEY_ENV = 'ARBWATCH_ODDS_API_KEY'
 MAX_BYTES = 5_000_000
 PARALLEL = 5  # Odds API calls in flight at once during a props scan.
 MARKETS = ('h2h', 'spreads', 'totals')
+DFS_VENUES = ('prizepicks', 'underdog', 'pick6', 'parlayplay', 'dabble_us_dfs')
 BOOK_KEY = re.compile(r'[a-z0-9_]{2,60}')
 SPORT_KEY = re.compile(r'[a-z0-9_]{2,60}')
 # Venue websites whose links may appear in alerts (domain or a subdomain).
@@ -63,6 +64,10 @@ class OddsSettings:
     markets: tuple[str, ...] = ('h2h',)
     bet_venues: tuple[str, ...] = arbscan.BET_VENUES
     signal_venues: tuple[str, ...] = ('fanduel', 'draftkings')
+    # Pick'em (DFS) apps: their props are compared with the fair price, never bet or alerted.
+    # Default keeps all venues in one 10-book credit group; adding dabble_us_dfs makes 11,
+    # which doubles the cost of every odds call.
+    dfs_venues: tuple[str, ...] = ('prizepicks', 'underdog', 'pick6', 'parlayplay')
     min_minutes_between_calls: float = 270  # ~5 scans/day of 3 credits on the free plan.
     max_credits_per_day: int = 16
     min_credits_left: int = 20
@@ -97,7 +102,11 @@ class OddsSettings:
 
     @property
     def bookmakers(self):
-        return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues)))
+        return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues, *self.dfs_venues)))
+
+    @property
+    def book_groups(self):
+        return math.ceil(len(self.bookmakers) / 10)
 
     @property
     def reference(self):
@@ -119,7 +128,7 @@ class OddsSettings:
 def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     if not isinstance(raw, dict):
         raise ValueError('oddsapi must be a TOML table')
-    known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues',
+    known = {'api_key', 'sports', 'markets', 'bet_venues', 'signal_venues', 'dfs_venues',
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
@@ -161,6 +170,9 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     signal = keys('signal_venues', defaults.signal_venues, BOOK_KEY, allow_empty=True)
     if set(bet) & set(signal):
         raise ValueError('A venue cannot be both a bet venue and a signal venue')
+    dfs = keys('dfs_venues', defaults.dfs_venues, BOOK_KEY, allow_empty=True)
+    if set(dfs) - set(DFS_VENUES):
+        raise ValueError('oddsapi.dfs_venues may only list ' + ', '.join(DFS_VENUES))
     fees = dict(arbscan.DEFAULT_FEES)
     overrides = raw.get('fees', {})
     if not isinstance(overrides, dict):
@@ -205,7 +217,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
-        key, sports, markets, bet, signal,
+        key, sports, markets, bet, signal, dfs,
         number('min_minutes_between_calls', 1, 1440),
         number('max_credits_per_day', 1, 100_000, integer=True),
         number('min_credits_left', 0, 1_000_000, integer=True),
@@ -218,8 +230,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
         momentum_alerts=raw.get('momentum_alerts', False),
         middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False))
-    if len(settings.bookmakers) > 10:
-        raise ValueError('Keep bet_venues + signal_venues to 10 or fewer (one credit group)')
+    if len(settings.bookmakers) > 20:
+        raise ValueError('Keep bet_venues + signal_venues + dfs_venues to 20 or fewer')
     if settings.cost_per_cycle > settings.max_credits_per_day:
         raise ValueError(f'One scan costs {settings.cost_per_cycle} credits, more than '
                          'oddsapi.max_credits_per_day')
@@ -566,8 +578,8 @@ class OddsTracker:
                 continue
         order = sorted(games.items(), key=lambda kv: kv[1][0])[:s.max_events_per_scan]
         stats = {'games_checked': 0, 'markets_fetched': 0, 'stopped': None}
-        bet = set(s.bet_venues)
-        books = ','.join(s.bookmakers)
+        bet, dfs, signal = set(s.bet_venues), set(s.dfs_venues), set(s.signal_venues)
+        books, groups_n = ','.join(s.bookmakers), s.book_groups
 
         def run(calls):
             """[(tag, path, params)] -> {tag: (data, quota) or OddsApiError}"""
@@ -604,26 +616,28 @@ class OddsTracker:
             offered = {}
             try:
                 for book in (listing or {}).get('bookmakers') or []:
-                    if book.get('key') in bet:
+                    if book.get('key') in bet | dfs | signal:
                         for m in book.get('markets') or []:
                             if isinstance(m.get('key'), str):
                                 offered.setdefault(m['key'], set()).add(book['key'])
             except (AttributeError, TypeError):
                 errors[f'{sport} props'] = 'Unexpected markets response'
                 continue
+            # Two bet venues (arbs, middles) or a bet/pick'em app plus a reference book (+EV).
             keys = sorted(k for k, venues in offered.items()
-                          if len(venues) >= 2 and k not in s.markets and BOOK_KEY.fullmatch(k)
+                          if (len(venues & bet) >= 2 or (venues & (bet | dfs) and venues & signal))
+                          and k not in s.markets and BOOK_KEY.fullmatch(k)
                           and (s.extra_markets == ('all',) or k in s.extra_markets))
             if keys:
                 wanted.append((eid, sport, keys))
         # 2) Fetch the odds for those markets, again only what the budget allows.
         planned, cost = [], 0
         for eid, sport, keys in wanted:
-            if not self.budget.allows(cost + len(keys)):
+            if not self.budget.allows(cost + len(keys) * groups_n):
                 stats['stopped'] = 'credit_cap'
                 break
             planned.append((eid, sport, keys))
-            cost += len(keys)
+            cost += len(keys) * groups_n
         odds = run([(eid, f'/v4/sports/{sport}/events/{eid}/odds', {
             'markets': ','.join(keys), 'bookmakers': books, 'oddsFormat': 'decimal',
             'dateFormat': 'iso', 'includeLinks': 'true', 'includeBetLimits': 'true'})
@@ -632,10 +646,10 @@ class OddsTracker:
             result = odds.get(eid)
             if isinstance(result, OddsApiError):
                 errors[f'{sport} props'] = str(result)
-                self.budget.spend(len(keys), {})  # May have been charged.
+                self.budget.spend(len(keys) * groups_n, {})  # May have been charged.
                 continue
             data, quota = result
-            self.budget.spend(len(keys), quota)
+            self.budget.spend(len(keys) * groups_n, quota)
             if not isinstance(data, dict):
                 errors[f'{sport} props'] = 'Unexpected event odds response'
                 continue
@@ -754,7 +768,8 @@ class OddsTracker:
                             'after_fees': (str(round(scan.fees[q.venue].effective_odds(q.odds, now >= g.commence_at), 4))
                                            if q.venue in s.bet_venues and q.venue in scan.fees else None),
                             'age_seconds': round(now - q.observed_at, 1),
-                            'role': 'bet' if q.venue in s.bet_venues else 'signal',
+                            'role': ('bet' if q.venue in s.bet_venues else
+                                     'dfs' if q.venue in s.dfs_venues else 'signal'),
                             'bet_limit': (None if q.venue not in s.bet_venues or scan.limit_for(q) is None
                                           else str(scan.limit_for(q))),
                             'url': q.url if q.venue in s.bet_venues else None}
@@ -796,6 +811,7 @@ class OddsTracker:
             'state': 'degraded' if errors else 'ok', 'updated_at': now,
             'sports': list(s.sports), 'markets': list(s.markets),
             'bet_venues': list(s.bet_venues), 'signal_venues': list(s.signal_venues),
+            'dfs_venues': list(s.dfs_venues),
             'events': len(events), 'markets_received': len(found), 'skipped_quotes': skipped,
             'errors': errors, 'arbs_found': sum(r['arb'] is not None for r in rows),
             'ev_found': sum(len(r['ev']) for r in rows), 'ev_min': str(s.ev_min),

@@ -9,6 +9,12 @@ const VENUES = {
   prophetx: {name: 'ProphetX', short: 'PX', cls: 'v-px', domains: ['prophetx.co']},
   fanduel: {name: 'FanDuel', short: 'FD', cls: 'v-ref', domains: []},
   draftkings: {name: 'DraftKings', short: 'DK', cls: 'v-ref', domains: []},
+  prizepicks: {name: 'PrizePicks', short: 'PP', cls: 'v-dfs', domains: []},
+  underdog: {name: 'Underdog', short: 'UD', cls: 'v-dfs', domains: []},
+  pick6: {name: 'DK Pick6', short: 'P6', cls: 'v-dfs', domains: []},
+  parlayplay: {name: 'ParlayPlay', short: 'PL', cls: 'v-dfs', domains: []},
+  dabble_us_dfs: {name: 'Dabble', short: 'DB', cls: 'v-dfs', domains: []},
+  betr: {name: 'Betr Picks', short: 'BT', cls: 'v-dfs', domains: []},
 };
 const SPORTS = {basketball_nba: 'NBA', basketball_ncaab: 'NCAAB', basketball_wnba: 'WNBA', icehockey_nhl: 'NHL',
   americanfootball_nfl: 'NFL', americanfootball_ncaaf: 'NCAAF', baseball_mlb: 'MLB', mma_mixed_martial_arts: 'MMA'};

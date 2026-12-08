@@ -156,6 +156,12 @@ their alternates) on any of your apps. Usually one bet wins and you pay a little
 lands between the lines both win. `middle_max_loss` (5%) sets how costly a miss can be;
 `middle_alerts = true` sends them to your phone.
 
+**Fantasy props + Optimizer (pick'em).** PrizePicks, Underdog, DK Pick6 and ParlayPlay props come
+from The Odds API (`dfs_venues`; Dabble is paid-only and doubles credits, Betr has no feed). Each
+pick's hit chance is the no-vig FanDuel/DraftKings price on the same line; it is +EV when that beats
+the slip's break-even. The optimizer builds the best slip for every Power/Flex size. Payouts start
+from PrizePicks' standard table and can be edited per app on the page.
+
 **Odds screen, prop discrepancies, steam chaser.** The odds screen puts every app's price side
 by side. Prop discrepancies lists props where apps post different main lines. Steam chaser is the
 Momentum list under a new name.
