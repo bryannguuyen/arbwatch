@@ -1,0 +1,248 @@
+"""N-venue, N-outcome odds arbitrage for any sport. Paper only; never bets.
+
+Works on decimal odds (as The Odds API reports them), not on order books.
+A market group is one set of mutually exclusive outcomes that together cover
+every result: a moneyline (2-way, or 3-way with a draw), one spread line or one
+total line. An arb exists when the best fee-adjusted odds across *bettable*
+venues imply less than 100% in total.
+
+Fail-closed rules:
+- Only configured bet venues can be legs. Signal books (FanDuel, DraftKings)
+  are shown for comparison and are never legs.
+- Every bet venue needs a known fee model; fees are conservative estimates.
+- Stale quotes, a single-venue "arb" or an incomplete outcome set never alert.
+"""
+from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_FLOOR
+import hashlib
+import json
+
+from .models import money
+
+CENT = Decimal('0.01')
+
+
+@dataclass(frozen=True)
+class FeeModel:
+    """`binary`: coefficient * P * (1 - P) per $1 contract bought at price P.
+    `winnings`: rate charged on net winnings of a winning bet."""
+    kind: str
+    pregame: Decimal
+    live: Decimal
+
+    def __post_init__(self):
+        if self.kind not in ('binary', 'winnings'):
+            raise ValueError('Fee kind must be binary or winnings')
+        for rate in (self.pregame, self.live):
+            if not rate.is_finite() or not 0 <= rate < 1:
+                raise ValueError('Fee rate must be from 0 to below 1')
+
+    def effective_odds(self, odds: Decimal, in_play: bool) -> Decimal:
+        """Decimal odds after fees: payout per $1 of total outlay (stake + fee)."""
+        rate = self.live if in_play else self.pregame
+        if self.kind == 'winnings':
+            return 1 + (odds - 1) * (1 - rate)
+        price = 1 / odds
+        return 1 / (price * (1 + rate * (1 - price)))
+
+
+# Conservative public schedules, checked Dec 2026. Override in config.toml.
+# Kalshi: 0.07*P*(1-P) standard series fee. Polymarket US: 0.095 is the
+# highest standard tier (see docs/live-tracking.md). Novig: 0.03 pregame,
+# 0.06 live takers (support.novig.com "Fees on Novig"). ProphetX: up to 2% of
+# net winnings on straight bets.
+DEFAULT_FEES = {
+    'kalshi': FeeModel('binary', Decimal('0.07'), Decimal('0.07')),
+    'polymarket_us': FeeModel('binary', Decimal('0.095'), Decimal('0.095')),
+    'novig': FeeModel('binary', Decimal('0.03'), Decimal('0.06')),
+    'prophetx': FeeModel('winnings', Decimal('0.02'), Decimal('0.02')),
+}
+BET_VENUES = tuple(DEFAULT_FEES)
+
+
+@dataclass(frozen=True)
+class Quote:
+    venue: str
+    outcome: str
+    odds: Decimal  # Decimal odds as quoted, before fees.
+    observed_at: float
+    bet_limit: Decimal | None = None
+    url: str | None = None
+
+    def __post_init__(self):
+        if not self.odds.is_finite() or self.odds <= 1:
+            raise ValueError('Decimal odds must be above 1')
+        if self.bet_limit is not None and (not self.bet_limit.is_finite() or self.bet_limit < 0):
+            raise ValueError('Invalid bet limit')
+
+
+@dataclass(frozen=True)
+class MarketGroup:
+    event_id: str
+    sport: str
+    title: str
+    commence_at: float
+    market: str  # h2h, spreads or totals
+    line: str  # '' for h2h; the home-team spread or the total line
+    outcomes: tuple[str, ...]
+    quotes: tuple[Quote, ...]
+
+    @property
+    def label(self):
+        names = {'h2h': 'moneyline', 'spreads': 'spread', 'totals': 'total'}
+        return names.get(self.market, self.market) + (f' {self.line}' if self.line else '')
+
+
+@dataclass(frozen=True)
+class Settings:
+    bet_venues: tuple[str, ...] = BET_VENUES
+    fees: dict = field(default_factory=lambda: dict(DEFAULT_FEES))
+    max_quote_age_seconds: float = 60
+    include_live: bool = False
+
+
+@dataclass(frozen=True)
+class Leg:
+    quote: Quote
+    effective_odds: Decimal
+    stake: Decimal
+
+    @property
+    def payout(self):
+        return self.stake * self.effective_odds
+
+
+@dataclass(frozen=True)
+class OddsArb:
+    group: MarketGroup
+    legs: tuple[Leg, ...]
+    implied_total: Decimal  # Sum of 1/effective odds; below 1 is an arb.
+    max_quote_age_seconds: float
+
+    @property
+    def cost(self):
+        return sum((leg.stake for leg in self.legs), Decimal(0))
+
+    @property
+    def min_payout(self):
+        return min(leg.payout for leg in self.legs)
+
+    @property
+    def profit(self):
+        return self.min_payout - self.cost
+
+    @property
+    def roi(self):
+        return self.profit / self.cost
+
+    @property
+    def key(self):
+        g = self.group
+        identity = [g.event_id, g.market, g.line,
+                    sorted((leg.quote.outcome, leg.quote.venue) for leg in self.legs)]
+        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+    def payload(self):
+        g = self.group
+        return {
+            'kind': 'ODDS_ARB', 'source': 'the_odds_api', 'event_id': g.event_id,
+            'sport': g.sport, 'title': g.title, 'commence_at': g.commence_at,
+            'market': g.market, 'line': g.line, 'label': g.label,
+            'legs': [{
+                'venue': leg.quote.venue, 'outcome': leg.quote.outcome,
+                'odds': str(leg.quote.odds), 'effective_odds': str(round(leg.effective_odds, 6)),
+                'stake': str(leg.stake), 'payout': str(round(leg.payout, 2)),
+                'bet_limit': None if leg.quote.bet_limit is None else str(leg.quote.bet_limit),
+                'observed_at': leg.quote.observed_at, 'url': leg.quote.url,
+            } for leg in self.legs],
+            'leg_observed_at': [leg.quote.observed_at for leg in self.legs],
+            'max_age_seconds': self.max_quote_age_seconds,
+            'implied_total': str(round(self.implied_total, 6)),
+            'total_cost': str(self.cost), 'min_payout': str(round(self.min_payout, 2)),
+            'conditional_profit': str(round(self.profit, 2)), 'roi': str(round(self.roi, 6)),
+            'assumption': ('Every leg fills at the quoted odds with conservative fee estimates; '
+                           'no orders placed'),
+        }
+
+
+def usable(quote: Quote, settings: Settings, now: float) -> bool:
+    # A few seconds of clock difference with the feed is tolerated.
+    return (quote.venue in settings.bet_venues and quote.venue in settings.fees
+            and -5 <= now - quote.observed_at <= settings.max_quote_age_seconds)
+
+
+def best_quotes(group: MarketGroup, settings: Settings, now: float) -> dict:
+    """Best usable quote per outcome, by fee-adjusted odds."""
+    in_play = now >= group.commence_at
+    best = {}
+    for q in group.quotes:
+        if q.outcome not in group.outcomes or not usable(q, settings, now):
+            continue
+        effective = settings.fees[q.venue].effective_odds(q.odds, in_play)
+        if q.outcome not in best or effective > best[q.outcome][1]:
+            best[q.outcome] = (q, effective)
+    return best
+
+
+def blockers(group: MarketGroup, settings: Settings, now: float) -> list[str]:
+    found = []
+    if len(group.outcomes) < 2:
+        found.append('incomplete_outcomes')
+    if group.market == 'h2h' and group.sport.startswith('soccer_') and 'Draw' not in group.outcomes:
+        found.append('three_way_draw_missing')
+    if group.market in ('spreads', 'totals') and group.line and money(group.line) % 1 == 0:
+        # A whole-number line can land exactly; venues push/void or settle such a
+        # result differently, so the profit is not guaranteed. Half-points only.
+        found.append('integer_line_push_risk')
+    if now >= group.commence_at and not settings.include_live:
+        found.append('in_play')
+    return found
+
+
+def find_arb(group: MarketGroup, settings: Settings, max_cost: Decimal, now: float) -> OddsArb | None:
+    """Largest equal-payout split within max_cost and every leg's bet limit."""
+    if blockers(group, settings, now):
+        return None
+    best = best_quotes(group, settings, now)
+    if set(best) != set(group.outcomes):
+        return None
+    if len({q.venue for q, _ in best.values()}) < 2:
+        return None  # A one-venue "arb" is a data error, not an opportunity.
+    implied = sum((1 / e for _, e in best.values()), Decimal(0))
+    if implied >= 1:
+        return None
+    budget = max_cost
+    for q, e in best.values():
+        if q.bet_limit is not None:
+            # Leg stake is budget * (1/e) / implied; keep it within the limit.
+            budget = min(budget, q.bet_limit * e * implied)
+    legs = tuple(Leg(q, e, (budget / (e * implied)).quantize(CENT, ROUND_FLOOR))
+                 for q, e in (best[o] for o in group.outcomes))
+    if any(leg.stake <= 0 for leg in legs):
+        return None
+    return OddsArb(group, legs, implied, settings.max_quote_age_seconds)
+
+
+def qualifies(arb: OddsArb, min_profit: Decimal, min_roi: Decimal) -> bool:
+    return arb.profit > 0 and arb.profit >= min_profit and arb.roi >= min_roi
+
+
+def fair_probabilities(group: MarketGroup, venues, now: float, max_age: float) -> dict | None:
+    """No-vig consensus from signal books (e.g. FanDuel, DraftKings). Display only."""
+    per_book = {}
+    for q in group.quotes:
+        if q.venue in venues and -5 <= now - q.observed_at <= max_age:
+            per_book.setdefault(q.venue, {})[q.outcome] = 1 / q.odds
+    complete = [p for p in per_book.values() if set(p) == set(group.outcomes)]
+    if not complete:
+        return None
+    fair = {o: Decimal(0) for o in group.outcomes}
+    for probs in complete:
+        total = sum(probs.values(), Decimal(0))
+        for o in group.outcomes:
+            fair[o] += probs[o] / total / len(complete)
+    return fair
+
+
+def parse_limit(value) -> Decimal | None:
+    return None if value is None else money(value)

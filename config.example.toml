@@ -1,7 +1,7 @@
 # Copy to config.toml. This release NEVER places real orders.
 mode = "paper"
 role = "primary" # On the second machine use "observer".
-source = "demo" # "live": public NBA tracking; "snapshot": supplied normalized books.
+source = "demo" # "live": public NBA tracking; "oddsapi": every sport via The Odds API; "snapshot": supplied normalized books.
 snapshot_path = "data/books.json"
 data_dir = "data" # Resolved relative to this config; keep local to each machine.
 poll_seconds = 5 # Delay after each complete cycle; live mode requires at least 5.
@@ -15,6 +15,21 @@ fee_profile = "unknown" # "standard_direct" only for official apps with standard
 min_seconds_to_start = 60
 novig = false # true: also show Novig prices (public data, no key).
 novig_alerts = false # true: Novig pairs can alert too (needs novig = true; alerts also need "conditional" + "standard_direct").
+
+[oddsapi] # Used when source = "oddsapi". Free key: https://the-odds-api.com
+api_key = "" # Paste your key here. config.toml is never committed; the key is never logged.
+sports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl"] # 1 credit each per scan, skipped free when no games. ["upcoming"] = next 8 games in ANY sport for 1 credit.
+markets = ["h2h"] # Add "spreads" and/or "totals"; each one adds 1 credit per scan.
+bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California.
+signal_venues = ["fanduel", "draftkings"] # Shown for comparison only; never a bet leg.
+min_minutes_between_calls = 270 # Free plan is 500 credits/month: about 5 scans a day at 3 credits.
+max_credits_per_day = 16
+min_credits_left = 20 # Stop calling when the monthly balance gets this low.
+max_quote_age_seconds = 60 # Older prices never count toward an arb.
+include_live = false # true also checks games already in progress (riskier).
+alerts = false # true: send ntfy alerts for arbs that pass [risk] min_profit/min_roi.
+# [oddsapi.fees] # Optional overrides. Defaults: kalshi 0.07, polymarket_us 0.095,
+# novig 0.03 pregame / 0.06 live (coefficient * P * (1-P)); prophetx 0.02 of winnings.
 
 [risk]
 max_contracts = 100

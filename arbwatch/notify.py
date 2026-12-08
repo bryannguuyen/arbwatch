@@ -31,7 +31,34 @@ def link_headers(payload: dict) -> tuple[dict, list[str]]:
     return headers, links
 
 
+def odds_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    lines = [f"ARB | {payload['title']} | {payload['label']} | starts {start}"]
+    actions, links = [], []
+    for leg in payload['legs']:
+        venue = NAMES.get(leg['venue'], leg['venue'])
+        lines.append(f"Bet ${money(leg['stake']):.2f} on {leg['outcome']} at {venue} "
+                     f"(odds {money(leg['odds']):.3f}, pays ${money(leg['payout']):.2f})")
+        url = safe_link(leg['venue'], leg.get('url'))
+        if url and len(actions) < 3:  # ntfy shows at most 3 buttons.
+            actions.append({'action': 'view', 'label': f"Open {venue}", 'url': url, 'clear': False})
+            links.append(f"{venue}: {url}")
+    lines.append(f"Total ${money(payload['total_cost']):.2f} -> pays at least ${money(payload['min_payout']):.2f} "
+                 f"(profit ${money(payload['conditional_profit']):.2f}, {money(payload['roi']) * 100:.2f}%)")
+    lines.append(f"Fees included as conservative estimates. Prices from The Odds API, up to "
+                 f"{payload['max_age_seconds']:g}s old: recheck every leg in the app first. "
+                 "Rules/voids can differ between venues. No orders placed.")
+    headers = {'Title': 'Arbwatch ARB (paper)', 'Priority': 'high'}
+    if actions:
+        headers['Click'] = actions[0]['url']
+        headers['Actions'] = json.dumps(actions, ensure_ascii=True)
+    return '\n'.join(lines + links), headers
+
+
 def message(payload: dict) -> tuple[str, dict]:
+    if payload.get('kind') == 'ODDS_ARB':
+        return odds_message(payload)
     headers, links = link_headers(payload)
     if payload.get('kind') == 'CONDITIONAL_OPPORTUNITY':
         if payload.get('rechecked_at') is None:

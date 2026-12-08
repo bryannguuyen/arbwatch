@@ -13,6 +13,7 @@ from . import sources
 from .config import load
 from .engine import Limits, scan, usable_book
 from .notify import send
+from .oddsapi import OddsApiError
 from .runtime import instance_lock, write_status
 from .store import Store
 
@@ -60,7 +61,10 @@ def run(cfg, once=False):
         last_ok = None
         status = {}
         logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
-        live = None
+        live = odds = None
+        if cfg.source == 'oddsapi':
+            from .oddsapi import OddsTracker
+            odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
         if cfg.source == 'live':
             from .live import LiveTracker
             live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
@@ -70,8 +74,10 @@ def run(cfg, once=False):
                 logger.info('%s %s', payload['kind'], json.dumps(payload))
                 if cfg.role == 'primary' and cfg.ntfy_url:
                     delivery_at = time.time()
-                    if (not all(0 <= delivery_at - payload[key] <= cfg.limits.max_age_seconds
-                                for key in ('yes_observed_at', 'no_observed_at'))
+                    observed = payload.get('leg_observed_at') or [
+                        payload[key] for key in ('yes_observed_at', 'no_observed_at')]
+                    max_age = payload.get('max_age_seconds', cfg.limits.max_age_seconds)
+                    if (not all(-5 <= delivery_at - at <= max_age for at in observed)
                             or delivery_at > payload.get('expires_at', float('inf'))):
                         store.delivery(row_id, 'expired')
                         continue
@@ -85,6 +91,15 @@ def run(cfg, once=False):
             while not stop.is_set():
                 now = time.time()
                 try:
+                    if odds is not None:
+                        status = odds_cycle(cfg, odds, store, deliver, logger)
+                        status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
+                        write_status(cfg.data_dir / "status.json", status)
+                        if once:
+                            print(json.dumps(status, indent=2))
+                            return 0 if status["state"] in ('ok', 'idle', 'waiting') else 1
+                        stop.wait(cfg.poll_seconds)
+                        continue
                     if live is not None:
                         books = live.poll()
                     else:
@@ -170,9 +185,41 @@ def run(cfg, once=False):
     return 0
 
 
+def odds_cycle(cfg, odds, store, deliver, logger):
+    """One Odds API step: scans only when the credit budget allows a call."""
+    arbs = odds.poll()
+    if odds.fresh:
+        logger.info('Odds API scan: %s groups, %s arbs, credits left %s',
+                    odds.report.get('markets_received'), odds.report.get('arbs_found'),
+                    odds.report.get('budget', {}).get('remaining'))
+        if arbs:
+            deliver(store.record(arbs, time.time(), cfg.cooldown_seconds, cfg.improvement,
+                                 deactivate_missing=False))
+        if odds.report['state'] == 'ok':
+            # A clean full scan proves which arbs are gone.
+            store.deactivate_missing({a.key for a in arbs})
+        for sport, error in odds.report.get('errors', {}).items():
+            logger.warning('Odds API %s: %s', sport, error)
+    report = odds.report
+    budget = report.get('budget') or {}
+    state = report.get('state', 'idle')
+    if report.get('waiting') and state == 'idle':
+        state = 'waiting'
+    return {
+        'state': state, 'role': cfg.role, 'mode': 'paper', 'source': 'oddsapi',
+        'heartbeat_at': time.time(), 'last_read_at': report.get('updated_at'),
+        'waiting': report.get('waiting'), 'next_call_at': report.get('next_call_at'),
+        'markets_received': report.get('markets_received', 0),
+        'arbs_found': report.get('arbs_found', 0), 'candidates': len(arbs),
+        'alerts_enabled': cfg.oddsapi.alerts, 'alert_blockers': report.get('alert_blockers', {}),
+        'credits_remaining': budget.get('remaining'), 'credits_used_today': budget.get('credits_today'),
+        'credits_per_scan': cfg.oddsapi.cost_per_cycle, 'live_execution': False,
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
@@ -211,18 +258,38 @@ def main(argv=None):
             print("ntfy accepted the test. Confirm receipt and market-link routing on your phone.")
             return 0
         if args.command == "check":
-            print(f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}")
+            line = f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}"
+            if cfg.source == 'oddsapi':
+                o = cfg.oddsapi
+                line += (f" | Odds API key set | {o.cost_per_cycle} credit(s) per scan, every "
+                         f"{o.min_minutes_between_calls:g} min, max {o.max_credits_per_day}/day"
+                         f" | alerts {'ON' if o.alerts else 'off'}")
+            print(line)
+            return 0
+        if args.command == "odds-sports":
+            from .oddsapi import Client, list_sports
+            sports, quota = list_sports(Client(cfg.oddsapi.api_key))
+            for sport in sports:
+                print(f"{sport.get('key', ''):40} {sport.get('title', '')}")
+            print(f"Key works. This check is free. Credits left this month: {quota.get('remaining', 'unknown')}")
             return 0
         if args.command in ('status', 'markets'):
-            filename = 'live.json' if args.command == 'markets' else 'status.json'
+            filename = ('oddsapi.json' if cfg.source == 'oddsapi' else 'live.json') \
+                if args.command == 'markets' else 'status.json'
             status = json.loads((cfg.data_dir / filename).read_text(encoding="utf-8"))
-            age = time.time() - status['updated_at' if args.command == 'markets' else 'heartbeat_at']
-            status["heartbeat_age_seconds"] = round(age, 2)
-            if age < 0 or age > max(90, cfg.poll_seconds * 3):
+            seen_at = status.get('updated_at' if args.command == 'markets' else 'heartbeat_at')
+            age = None if seen_at is None else time.time() - seen_at
+            status["heartbeat_age_seconds"] = None if age is None else round(age, 2)
+            stale_after = max(90, cfg.poll_seconds * 3)
+            if cfg.source == 'oddsapi' and args.command == 'markets':
+                stale_after = cfg.oddsapi.min_minutes_between_calls * 60 + 300
+            if age is None:
+                status["state"] = "waiting"
+            elif age < 0 or age > stale_after:
                 status["state"] = "stale"
             print(json.dumps(status, indent=2))
-            return 0 if status["state"] in ('ok', 'idle') else 1
+            return 0 if status["state"] in ('ok', 'idle', 'waiting') else 1
         return run(cfg, args.once)
-    except (OSError, ValueError, RuntimeError, ArithmeticError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, RuntimeError, ArithmeticError, KeyError, TypeError, OddsApiError) as exc:
         print(f"Cannot start: {type(exc).__name__}: {exc}")
         return 2
