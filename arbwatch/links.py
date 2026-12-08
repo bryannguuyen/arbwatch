@@ -8,6 +8,7 @@ HOSTS = {
     "polymarket_us": {"polymarket.us", "www.polymarket.us"},
     "polymarket us": {"polymarket.us", "www.polymarket.us"},
     "novig": {"novig.com", "www.novig.com"},
+    "prophetx": {"prophetx.co", "www.prophetx.co", "app.prophetx.co"},
 }
 
 

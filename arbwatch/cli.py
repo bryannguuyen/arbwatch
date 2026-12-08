@@ -18,11 +18,11 @@ from .store import Store
 
 
 @contextmanager
-def daemon_context(cfg):
+def daemon_context(cfg, name="arbwatch"):
     """Acquire ownership before opening logs; restore caller state on every exit."""
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
-    with instance_lock(cfg.data_dir / "instance.lock"):
-        handler = RotatingFileHandler(cfg.data_dir / "arbwatch.log", maxBytes=2_000_000,
+    with instance_lock(cfg.data_dir / ("instance.lock" if name == "arbwatch" else f"{name}.lock")):
+        handler = RotatingFileHandler(cfg.data_dir / f"{name}.log", maxBytes=2_000_000,
                                       backupCount=3, encoding="utf-8")
         console = logging.StreamHandler()
         formatter = logging.Formatter("%(asctime)sZ %(levelname)s %(message)s")
@@ -170,9 +170,80 @@ def run(cfg, once=False):
     return 0
 
 
+def run_screen(cfg, once=False):
+    """All-sports exchange screen via The Odds API. Alerts only; never bets."""
+    import os
+    from .notify import publish
+    from .oddsapi import Client
+    from .screen import Screener, evaluate, message
+    s = cfg.screen
+    key = os.environ.get(s.api_key_env, '').strip()
+    if not key:
+        raise ValueError(f'Set the {s.api_key_env} environment variable to your Odds API key')
+    if not s.bettable:
+        raise ValueError('No screen venue has a fee coefficient in [screen.fees]')
+    screener = Screener(s, Client(key))
+    with daemon_context(cfg, 'screen') as (stop, logger):
+        store = Store(cfg.data_dir / 'screen.db')
+        logger.info('Starting odds screen: sports=%s venues=%s legs=%s alerts=%s',
+                    ','.join(s.sports), ','.join(s.venues), ','.join(s.bettable), s.alerts)
+        failures = 0
+        try:
+            while not stop.is_set():
+                started = time.time()
+                try:
+                    quotes, report = screener.sweep(started)
+                    now = time.time()
+                    arbs, near = evaluate(quotes, s, now)
+                    emitted = store.record(arbs, now, cfg.cooldown_seconds, cfg.improvement)
+                    for row_id, payload in emitted:
+                        logger.info('SCREEN_ARB %s', json.dumps(payload))
+                        if s.alerts and cfg.role == 'primary' and cfg.ntfy_url:
+                            try:
+                                body, headers = message(payload, s.timezone)
+                                publish(cfg.ntfy_url, cfg.ntfy_token_env, body, headers,
+                                        auth_mode=cfg.ntfy_auth_mode)
+                                store.delivery(row_id, 'sent')
+                            except Exception as exc:
+                                store.delivery(row_id, 'failed_or_unknown')
+                                logger.warning('Notification failed (%s)', type(exc).__name__)
+                    failures = failures + 1 if report['errors'] and not quotes else 0
+                    status = {'state': 'degraded' if failures else 'ok', 'source': 'the-odds-api',
+                              'heartbeat_at': now, 'arbs': len(arbs), 'new_alerts': len(emitted),
+                              'alerts_enabled': bool(s.alerts and cfg.ntfy_url), **report,
+                              'live_execution': False}
+                    for error in report['errors']:
+                        logger.warning('Odds API: %s', error)
+                    if report['budget_stopped']:
+                        logger.warning('Stopped early to keep %d credits in reserve', s.reserve_credits)
+                except (OSError, ValueError, KeyError, TypeError, ArithmeticError, RuntimeError) as exc:
+                    failures += 1
+                    arbs, near = [], []
+                    logger.warning('Screen sweep failed (%s: %s)', type(exc).__name__, exc)
+                    status = {'state': 'degraded', 'source': 'the-odds-api', 'heartbeat_at': time.time(),
+                              'error': f'{type(exc).__name__}: {exc}', 'live_execution': False}
+                write_status(cfg.data_dir / 'screen.json', status)
+                if once:
+                    print(json.dumps(status, indent=2))
+                    for label, rows in (('ARBS', arbs), ('CLOSEST MISSES', near)):
+                        print(f'\n{label}: {len(rows)}')
+                        for arb in rows[:10]:
+                            body, _ = message(arb.payload(), s.timezone)
+                            print(body if label == 'ARBS' else
+                                  f'{arb.payload()["title"]} | {arb.market_label} | implied '
+                                  f'{arb.implied_sum:.4f} | ' + ', '.join(
+                                      f'{l.label} {l.quote.venue} {l.quote.decimal}' for l in arb.legs))
+                            print('-')
+                    return 0 if status['state'] == 'ok' else 1
+                stop.wait(min(3600, s.poll_seconds * (2 ** min(failures, 3))))
+        finally:
+            store.close()
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "screen"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
@@ -210,6 +281,8 @@ def main(argv=None):
                       yes_venue=args.yes_venue, no_venue=args.no_venue)
             print("ntfy accepted the test. Confirm receipt and market-link routing on your phone.")
             return 0
+        if args.command == "screen":
+            return run_screen(cfg, args.once)
         if args.command == "check":
             print(f"Config OK | mode=paper | role={cfg.role} | source={cfg.source}")
             return 0

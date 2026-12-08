@@ -7,6 +7,7 @@ import tomllib
 from .engine import Limits
 from .models import money
 from .live import LiveSettings
+from .screen import ScreenSettings, load_settings
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Config:
     improvement: Decimal
     ntfy_auth_mode: str = "token"
     live: LiveSettings = LiveSettings()
+    screen: ScreenSettings = ScreenSettings()
 
 
 def load(path: str | Path) -> Config:
@@ -102,4 +104,5 @@ def load(path: str | Path) -> Config:
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement, auth_mode, settings)
+                  cooldown, improvement, auth_mode, settings,
+                  load_settings(raw.get("screen")))

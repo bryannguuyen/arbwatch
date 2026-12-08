@@ -28,6 +28,14 @@ blocked for these contracts. No streaming feed or order placement is implemented
 - Live NBA discovery, bounded public polling, market links, comparison reports,
   explicit alert blockers, rate-limit backoff, and outage recovery.
 
+## All-sports odds screen (new)
+
+`python -m arbwatch screen` scans every in-season sport on Kalshi, Polymarket
+US, Novig and ProphetX through The Odds API (your own key, free tier works).
+It covers moneylines, spreads and totals, and alerts only: it never places
+bets, and its prices are 10 to 60 s delayed snapshots, so check each leg
+before betting. See [docs/screen.md](docs/screen.md).
+
 ## Quick start: macOS
 
 Install Python 3.11+ from python.org or your existing package manager, then open a

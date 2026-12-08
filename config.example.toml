@@ -30,3 +30,33 @@ token_env = "ARBWATCH_NTFY_TOKEN"
 auth_mode = "token" # Use "anonymous" explicitly for a free, random ntfy topic.
 cooldown_seconds = 60
 min_profit_improvement = "1.00"
+
+# All-sports exchange screen via The Odds API: `python -m arbwatch screen`.
+# Needs your key in an environment variable (never in this file). Alerts only;
+# it never places bets. Prices lag 10-60 s and carry no depth, so every hit is
+# a lead to check in the apps first.
+[screen]
+api_key_env = "ARBWATCH_ODDS_API_KEY"
+sports = ["all"] # Or a list of sport keys, e.g. ["basketball_nba", "americanfootball_nfl"].
+markets = ["h2h", "spreads", "totals"] # Each market costs 1 credit per sport per sweep.
+venues = ["kalshi", "polymarket_us", "novig", "prophetx"]
+poll_seconds = 1800 # Free plan = 500 credits/month, so sweep rarely until you upgrade.
+horizon_hours = 24 # Only games starting within this window.
+include_live = false # true also screens games already in progress.
+min_seconds_to_start = 300
+max_quote_age_seconds = 120
+max_skew_seconds = 90
+min_roi = "0.005" # 0.5% after estimated fees and stake rounding.
+stake = "100" # Total dollars split across the legs in the alert.
+round_to = "1" # Round each leg's stake to this many dollars (OddsJam suggests $5).
+reserve_credits = 25 # Stop a sweep early rather than spend below this many credits.
+alerts = false # true sends ntfy alerts (uses [notifications] above).
+timezone = "America/Los_Angeles"
+
+[screen.fees]
+# Taker fee coefficient c in c * p * (1 - p) per $1 contract. A venue left blank
+# is watched but never used as a leg (unknown fees fail closed).
+kalshi = "0.07"
+polymarket_us = "0.095" # Highest published retail tier; real tier may be lower.
+novig = "" # Check your Novig market's fee and fill in, e.g. "0.07".
+prophetx = "" # Check ProphetX's current fee and fill in.
