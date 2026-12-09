@@ -182,7 +182,9 @@ function renderList() {
   const el = $('#list'), d = state.data;
   if (state.error && !d) { el.innerHTML = empty('Can’t reach arbwatch', state.error); return; }
   if (!d) return;
-  const all = rows(), b = bucket(all), list = b[state.view] || [];
+  const all = rows(), b = bucket(all);
+  const list = state.view === 'ev' && window.evFilter ? evFilter(b.ev) : b[state.view] || [];
+  const pre = state.view === 'ev' && window.evControls ? evControls(b.ev) : '';
   markSeen(all.filter(g => g.arb), d.now || Date.now() / 1000);
   $('#n-pre').textContent = all.filter(g => !g.live).length; $('#n-live').textContent = all.filter(g => g.live).length;
   $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-mom').textContent = b.mom.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
@@ -202,15 +204,15 @@ function renderList() {
   if (!d.report?.groups) { el.innerHTML = empty('No scan yet', 'Start arbwatch with “python -m arbwatch run”. The board fills in after the first Odds API scan.'); renderDetail(null); return; }
   if (!list.length) {
     const best = b.near[0];
-    el.innerHTML = state.view === 'arbs'
+    el.innerHTML = pre + (state.view === 'arbs'
       ? empty('No arbs in the last scan', (best ? `Closest was ${best.title} (${best.market}) at ${pct(best.calc.roi)}. ` : '') + 'Arbs are rare and short-lived. Low hold shows what came close.', best ? 'near' : null)
       : state.view === 'mom'
       ? empty('No momentum plays yet', d.report?.previous_scan_at ? `Nothing where FanDuel/DraftKings moved ${(Number(d.report?.momentum_min ?? 0.03) * 100).toFixed(0)}+ points since your last scan while one of your apps kept its old price.` : 'Momentum compares two scans. Press Scan now, wait a few minutes, then press it again (within 30 minutes).')
       : state.view === 'ev'
       ? empty('No +EV bets in the last scan', `None of your apps beat the FanDuel/DraftKings fair price by ${pct(Number(d.report?.ev_min ?? 0.02), false)} or more after fees. Markets need a reference price from FanDuel or DraftKings to count.`)
-      : empty('Nothing here', state.q ? 'No markets match your search.' : state.when === 'live' ? 'No in-play games in the last scan.' : 'No markets in this list for the last scan.');
+      : empty('Nothing here', state.q ? 'No markets match your search.' : state.when === 'live' ? 'No in-play games in the last scan.' : 'No markets in this list for the last scan.'));
   } else {
-    el.innerHTML = list.slice(0, 150).map(g => state.view === 'ev' ? evCard(g) : state.view === 'mom' ? momCard(g) : card(g, g.arb ? 'arb' : 'near')).join('');
+    el.innerHTML = pre + list.slice(0, 150).map(g => state.view === 'ev' ? evCard(g) : state.view === 'mom' ? momCard(g) : card(g, g.arb ? 'arb' : 'near')).join('');
   }
   if (!list.some(g => g.id === state.sel)) state.sel = list[0]?.id || null;
   renderDetail(list.find(g => g.id === state.sel) || null);
@@ -249,7 +251,7 @@ function renderDetail(g) {
    <div class="d-ev"><small>${esc(when(g.commence_at))}</small><span>${esc(g.title)}</span><small>${esc(sportName(g.sport))} · ${esc(cap(g.market))}</small></div></div>
    ${c ? `<div class="legs d">${c.legs.map(l => { const href = safeURL(l.url, l.venue); return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    ${g.momentum?.length ? `<h3>Momentum</h3><p class="note">FanDuel/DraftKings moved toward this side since your last scan, but these prices stayed the same. Bet before they catch up; any single bet can lose.</p><div class="legs d">${g.momentum.map(m => { const href = safeURL(m.url, m.venue); return `<div class="leg"><span class="out" title="${esc(m.outcome)}">${esc(short(m.outcome))}</span><span class="amt" title="Fair chance: was ${(Number(m.fair_before) * 100).toFixed(1)}%, now ${(Number(m.fair_now) * 100).toFixed(1)}%">+${(Number(m.move) * 100).toFixed(1)} pts</span>${chip(m.venue)}<span class="odds">${esc(odds(m.odds))} · ${pct(Number(m.ev))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
-   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))} (${esc(state.data?.settings?.devig || 'multiplicative')} devig), after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
+   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))} (${esc(state.data?.settings?.devig || 'multiplicative')} devig), after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}${b.age_seconds != null ? ' · price ' + esc(ago(b.age_seconds).replace(' ago', ' old')) + ' at scan' : ''}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    <h3>Outcomes</h3>${payouts}
    <h3>Odds by venue</h3>${table}
    ${window.extraDetail ? extraDetail(g) : ''}

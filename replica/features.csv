@@ -1,0 +1,59 @@
+feature,area,priority,original,clone,notes
+Arbitrage list with stake split per side,arbitrage,must,yes,yes,Arbitrage view; fees included
+Low hold / near-arb list,arbitrage,must,yes,yes,Low hold view
+Middles (two lines both can win),arbitrage,should,yes,yes,Middles view
+Arb calculator 2+ sides with rounding,calculators,should,yes,yes,PR 8
+Rounded stakes on arb cards,arbitrage,could,yes,yes,PTO; Round menu
+Time found on arb cards,arbitrage,could,yes,yes,PTO; localStorage
++EV list ranked by EV after fees,ev,must,yes,yes,+EV bets view
+Sort +EV by EV / start time / book count,ev,should,yes,yes,Upside +EV Sniper sorts by EV sport market book count
+Filter +EV by sport market type and min books,ev,should,yes,yes,Upside +EV Sniper filters
+Book-by-book odds behind every play,ev,must,yes,yes,detail panel Odds by venue
+Fair odds: blend / sharp-only / custom weights,ev,should,yes,yes,ev_reference + fair_weights (PR 9)
+Devig method choice,ev,could,yes,yes,PTO; devig setting
+Book optimizer: pick your app and rank every line,ev,must,yes,yes,Upside Sports Betting Optimizer (PR 9)
+Player props +EV panel,ev,should,yes,yes,+EV panel
+Prediction-market prices include fees,ev,must,yes,yes,fees.py / DEFAULT_FEES
+Steam chaser / momentum (sharp book moved),steam,should,yes,yes,Steam chaser view
+Line movement history chart,steam,should,yes,yes,PR 9 price history
+Whale watch (big prediction-market trades),sharp money,should,yes,partial,Kalshi public trade tape only; no Novig/ProphetX/Poly whales
+Available liquidity on exchange lines,sharp money,could,yes,no,needs order-book depth per market
+Prop discrepancies across pick'em apps,props,should,yes,yes,Prop discrepancies view
+Fantasy props hit chance vs break-even,pickem,should,yes,yes,Fantasy props view
+Pick'em slip optimizer,pickem,should,yes,yes,Optimizer view
+Pick'em payout boosts,pickem,could,yes,yes,boost % setting
+Parlay builder from +EV legs,parlay,should,yes,yes,OddsJam Parlay Builder (PR 9)
+Odds screen across books,odds screen,must,yes,yes,Odds screen view
+Promo / bonus bet converter,promos,should,yes,yes,Promo converter
+Bet tracker,tracking,should,yes,yes,Bets & bankroll
+Closing line value on tracked bets,tracking,could,yes,yes,CLV in bet log
+Phone alerts for new plays,alerts,must,yes,yes,ntfy
+Line alerts (ping at a price),alerts,should,yes,yes,PTO (PR 9)
+Quiet hours,alerts,could,yes,yes,PTO (PR 9)
+Hide / block an event,alerts,could,yes,yes,PTO (PR 9)
+Game-start pings,alerts,could,yes,no,PTO; low value for arbs
+Auto refresh,board,should,yes,yes,20s reload of last scan
+Live (in-play) plays,board,should,yes,partial,include_live works but free-plan scans are minutes apart
+Deep links that open the bet,board,should,yes,yes,Kalshi/Poly/Novig/ProphetX links
+Phone-friendly board,board,should,yes,yes,responsive board; no native app
+No-vig / hold / vig calculator,calculators,should,yes,yes,
+EV + Kelly calculator,calculators,should,yes,yes,
+Odds converter / implied odds,calculators,should,yes,yes,
+Parlay calculator,calculators,could,yes,yes,PR 9
+Hedge calculator,calculators,could,yes,yes,PR 9
+Round robin calculator,calculators,could,yes,yes,PR 9
+Poisson calculator,calculators,could,yes,yes,PR 9
+Half-point / point spread calculator,calculators,could,yes,no,needs published push-rate tables per sport
+Paper trading ledger,tracking,could,no,yes,arbwatch-only
+Kalshi maker arbs,arbitrage,could,no,yes,arbwatch-only
+Practice mode with fake prices,board,could,no,yes,arbwatch-only
+Projections from a stats model (Sharpr),research,should,yes,skip,licensed third-party model; $199/mo product
+Copy-trading Prediction Traders,sharp money,could,yes,skip,needs trader identities; Kalshi trades are anonymous
+Newsroom (injury posts + line moves),research,could,yes,skip,X API is paid
+150+ global sportsbooks,coverage,could,yes,skip,FD/DK/MGM etc not legal to bet in CA; used as reference only
+Esports discrepancies,props,could,yes,skip,no esports pick'em data on The Odds API
+Coaching / Discord / learning center,community,could,yes,skip,their community and content
+Native iOS/Android app,board,could,yes,skip,ntfy + phone browser instead
+No subscription or trial; local tool with daily credit cap,launch,should,no,yes,fixes.md #1 (billing/price reviews)
+Price age shown on +EV prices in detail panel,ev,should,no,yes,fixes.md #2 (stale lines review)
+Shin devig method,ev,could,no,no,fixes.md #5 (one App Store request)

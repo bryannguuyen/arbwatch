@@ -257,3 +257,34 @@ document.addEventListener('submit', async e => {
   } catch (err) { toast(err.message, 'warn'); }
 });
 loadWatches();
+
+// ---------- +EV sort and filters (Upside +EV Sniper) ----------
+const EVF = {sort: 'ev', sport: 'all', kind: 'all', minBooks: 1};
+try { Object.assign(EVF, JSON.parse(localStorage.getItem('aw-evf') || '{}')); } catch {}
+const saveEVF = () => { try { localStorage.setItem('aw-evf', JSON.stringify(EVF)); } catch {} };
+const isPropRow = g => /^player_/.test(g.market_key || '');
+window.evFilter = list => {
+  const out = list.filter(g => (EVF.sport === 'all' || g.sport === EVF.sport)
+    && (EVF.kind === 'all' || (EVF.kind === 'props') === isPropRow(g))
+    && Number(g.ev[0].books) >= EVF.minBooks);
+  const key = {ev: g => -Number(g.ev[0].ev), start: g => g.commence_at, books: g => -Number(g.ev[0].books) * 10 - Number(g.ev[0].ev)}[EVF.sort] || (g => -Number(g.ev[0].ev));
+  return out.sort((a, b) => key(a) - key(b));
+};
+window.evControls = list => {
+  if (!list.length) return '';
+  const c = (k, v, label) => `<button class="chip ${String(EVF[k]) === String(v) ? 'on' : ''}" data-evf="${k}" data-v="${esc(v)}">${esc(label)}</button>`;
+  const sports = [...new Set(list.map(g => g.sport))];
+  const maxBooks = Math.max(1, ...list.map(g => Number(g.ev[0].books) || 1));
+  return `<div class="chips evbar"><small>SORT</small>${c('sort', 'ev', 'Biggest EV')}${c('sort', 'start', 'Starting soonest')}${c('sort', 'books', 'Most ref books')}
+    <span class="sep"></span>${c('sport', 'all', 'All sports')}${sports.map(s => c('sport', s, sportName(s))).join('')}
+    <span class="sep"></span>${c('kind', 'all', 'Everything')}${c('kind', 'lines', 'Game lines')}${c('kind', 'props', 'Props')}
+    ${maxBooks > 1 ? `<span class="sep"></span><small>MIN REF BOOKS</small>${[1, 2, 3].filter(n => n <= maxBooks).map(n => c('minBooks', n, n + '+')).join('')}` : ''}</div>`;
+};
+document.addEventListener('click', e => {
+  const f = e.target.closest?.('[data-evf]');
+  if (!f) return;
+  e.stopPropagation();
+  const k = f.dataset.evf;
+  EVF[k] = k === 'minBooks' ? Number(f.dataset.v) : f.dataset.v;
+  saveEVF(); renderList();
+}, true);

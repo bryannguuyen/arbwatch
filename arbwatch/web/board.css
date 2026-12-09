@@ -1,4 +1,4 @@
-:root{--bg:#0a0e13;--panel:#111821;--panel2:#16202b;--line:#1f2b38;--line2:#2a3949;--text:#e8eef5;--sub:#8b9bb0;--dim:#5d6d82;--pos:#3ddc97;--pos-bg:rgba(61,220,151,.1);--warm:#f2b84b;--neg:#ff6b6b;--accent:#5aa9ff;--r:12px}
+:root{--bg:#0a0e13;--panel:#111821;--panel2:#16202b;--line:#1f2b38;--line2:#2a3949;--text:#e8eef5;--sub:#8b9bb0;--dim:#74849a;--input:#56687d;--pos:#3ddc97;--pos-bg:rgba(61,220,151,.1);--warm:#f2b84b;--neg:#ff6b6b;--accent:#5aa9ff;--r:12px}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select{font:inherit;color:inherit}
@@ -239,3 +239,6 @@ input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);
 .otable b.better{color:var(--warm)}
 .dash{display:inline-block;width:26px;height:4px;border-radius:2px;background:var(--line2);vertical-align:middle}
 @media (max-width:700px){.otable .play{min-width:170px}.av{display:none}}
+/* Form fields: input borders at 3:1 against panels (WCAG non-text contrast) */
+.form input,.form select,.watch-form input,.watch-form select,.pt-form input,input.cents,input.payout,.boost input,.top select,.search,.stake{border-color:var(--input)}
+.evbar{margin-bottom:10px}

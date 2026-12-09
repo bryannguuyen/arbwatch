@@ -1,0 +1,32 @@
+{
+  "mode": "layout",
+  "original": {
+    "width": 690,
+    "height": 320
+  },
+  "clone": {
+    "width": 938,
+    "height": 300
+  },
+  "compared_at": {
+    "width": 480,
+    "height": 154
+  },
+  "height_delta_pct": -30.9,
+  "score": 28.3,
+  "verdict": "different",
+  "regions": [
+    {
+      "x": 0,
+      "y": 0,
+      "w": 690,
+      "h": 230,
+      "cells": 41,
+      "where": "middle centre"
+    }
+  ],
+  "files": {
+    "original": "replica/screens/S01-board.png",
+    "clone": "replica/clone-screens/S01-board.png"
+  }
+}
