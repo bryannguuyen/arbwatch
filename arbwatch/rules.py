@@ -1,4 +1,4 @@
-"""Versioned NBA/NHL normal-settlement review. Cancellation risk is never waived.
+"""Versioned NBA/NHL/NFL normal-settlement review. Cancellation risk is never waived.
 
 Only exact reviewed text templates qualify for CONDITIONAL opportunities.
 Changes or extra clauses invalidate the review instead of trusting keywords.
@@ -28,6 +28,11 @@ REVIEWED_BY_LEAGUE = {
         '1b2ff5c791ae78962a2bff000b52fb71a374df883b3c9c19966b93cbaa3fcbe9',
         '209e8f8718dad52efa6070622c0f25a818de2af0435e23b2675710de6cd96949',
         '8b1c5d7703eb1eb3c91232714ce47e77adb7b11c9e91a3d0abb192da1a38e22f')},
+    # NFL ties: both venues pay $0.50 per side, so a Kalshi/Polymarket pair still returns $1.
+    'nfl': {(
+        'ad7a62cd7764d0e4ddb942a81411170d2dbfa45c003f7d78d0f1feededd5b885',
+        '134eb7dfa6bae7f9cf238e6922d3ffab71f28b4d61a4b6b058881cfabe2ef45b',
+        '640101d4b78951bc92785ce8c84cefaf2cdb30f0f979377fb55395cc5fda00df')},
     'nhl': {(
         '89ed2178ab76132b5add77758dbfad2f1c08fe10f523a8717ececfb6ebaa96d3',
         'a1af6f132837aaecb814329f3052f52ccd251636fa42eb4ae0ace9aba8794d22',
@@ -61,8 +66,10 @@ def template_hashes(match: Match):
     # The venue's text prefix per team (e.g. both LA NBA teams read "LA"); the
     # validated team name after it keeps teams apart.
     def label(abbreviation):
-        prefix = league.poly_labels.get(abbreviation, abbreviation.upper())
-        return f'{prefix} {sides[abbreviation][league.poly_name_field]}'
+        name = sides[abbreviation][league.poly_name_field]
+        if not league.poly_prefix:
+            return name
+        return f'{league.poly_labels.get(abbreviation, abbreviation.upper())} {name}'
     teams = f'{label(away)} vs {label(home)}'
     kalshi_teams = f'{TEAMS[away][1]} vs {TEAMS[home][1]}'
     selected = next(city for code, city in TEAMS.values() if code == match.long_team)
@@ -75,7 +82,8 @@ def template_hashes(match: Match):
     if teams not in description or pm_start not in description:
         raise ValueError('Polymarket rules disagree with the scheduled game')
     description = description.replace(teams, '{TEAMS}', 1).replace(pm_start, '{START}', 1)
-    secondary = k['rules_secondary'].replace(f'If the {kalshi_teams} game', 'If the {TEAMS} game')
+    # Newer Kalshi texts repeat the teams (and NFL the date) in the secondary rules.
+    secondary = k['rules_secondary'].replace(kalshi_teams, '{TEAMS}').replace(day, '{DATE}')
     values = (primary, secondary, description)
     return tuple(hashlib.sha256(' '.join(v.split()).encode()).hexdigest() for v in values)
 

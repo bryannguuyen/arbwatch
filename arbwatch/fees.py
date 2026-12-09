@@ -12,7 +12,7 @@ from .models import Book, money
 
 
 def kalshi_coefficient(series: dict, changes: list[dict], event: str, now: float) -> Decimal:
-    if series.get('ticker') != str(event).split('-', 1)[0] or series.get('ticker') not in ('KXNBAGAME', 'KXNHLGAME'):
+    if series.get('ticker') != str(event).split('-', 1)[0] or series.get('ticker') not in ('KXNBAGAME', 'KXNHLGAME', 'KXNFLGAME'):
         raise ValueError('Wrong fee series')
     fee_type, multiplier = series.get('fee_type'), series.get('fee_multiplier')
     applicable = [c for c in changes if c.get('event_ticker') == event

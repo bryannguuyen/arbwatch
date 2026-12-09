@@ -80,7 +80,7 @@ class NHLTests(unittest.TestCase):
             t = LiveTracker(LiveSettings(), Limits(), Path(d), threading.Event(), fetch, lambda: NOW)
             t.discover()
             self.assertEqual([m.key for m in t.matches], ['nhl:2026-12-09:DET:NJ'])
-            self.assertEqual(t.catalog_status['leagues'], {'nba': 0, 'nhl': 1})
+            self.assertEqual(t.catalog_status['leagues'], {'nba': 0, 'nhl': 1, 'nfl': 0})
             self.assertEqual(t.series_for(t.matches[0])['ticker'], 'KXNHLGAME')
 
 
@@ -89,3 +89,25 @@ class NBARulesDec2026(unittest.TestCase):
         f = F['nba_dec']
         m = match_nba(f['kalshi'], f['polymarket'], f['start'] - 6 * 3600, 48, 20)[0][0]
         self.assertEqual(review(m, 'conditional'), [])
+
+
+class NFLTests(unittest.TestCase):
+    def setUp(self):
+        from arbwatch.leagues import NFL
+        self.NFL, self.f = NFL, F['nfl']
+        self.m = match_nba(self.f['kalshi'], self.f['polymarket'], self.f['start'] - 6 * 3600, 48, 20, NFL)[0][0]
+
+    def test_matches_and_tie_rules_reviewed(self):
+        self.assertEqual(self.m.key, self.f['key'])
+        self.assertEqual(review(self.m, 'conditional'), [])
+        self.assertIn('$0.50', self.m.kalshi['rules_secondary'])
+        self.assertIn('$0.50', self.m.polymarket['description'])
+
+    def test_novig_names_and_tie_blocker(self):
+        self.assertEqual(self.NFL.novig_code('JAX'), 'JAC')
+        self.assertEqual(self.NFL.novig_code('WSH'), 'WAS')
+        self.assertIn('novig_tie_rule_unverified', self.NFL.novig_blockers)
+
+    def test_links(self):
+        self.assertIn('kalshi.com/markets/kxnflgame/x/', nba_market_url('kalshi', self.f['kalshi'][0], 'yes'))
+        self.assertIn('polymarket.us/sports/nfl/', nba_market_url('polymarket_us', self.f['polymarket'][0], 'no'))

@@ -40,7 +40,7 @@ class LiveSettings:
     min_seconds_to_start: float = 60
     novig: bool = False  # Show Novig prices and comparisons.
     novig_alerts: bool = False  # Also allow conditional Novig alerts.
-    leagues: tuple = ('nba', 'nhl')  # Leagues to match; max_games caps the total, soonest first.
+    leagues: tuple = ('nba', 'nhl', 'nfl')  # Leagues to match; max_games caps the total, soonest first.
 
 
 class PublicClient:
@@ -263,6 +263,7 @@ class LiveTracker:
         blockers.extend('novig_' + b for b in proof.blockers)
         if market.get('voids') not in novig.REVIEWED_VOIDS:
             blockers.append('novig_settlement_unreviewed')
+        blockers.extend(LEAGUES[match.league].novig_blockers)
         if not all(b.tradable for b in books):
             blockers.append('novig_not_tradable')
         if not any(b.levels for b in books):

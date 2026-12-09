@@ -39,7 +39,7 @@ function chart(rows) {
  return svg+'</svg>';
 }
 function marketsTable(games,limit=100) {
- if (!games.length) return empty('No games in the current window','The scanner discovers upcoming NBA and NHL winner markets automatically. Check feed status if the watchlist remains empty.');
+ if (!games.length) return empty('No games in the current window','The scanner discovers upcoming NBA, NHL and NFL winner markets automatically. Check feed status if the watchlist remains empty.');
  return `<div class="table-wrap"><table><thead><tr><th>MATCHUP</th><th>YES · KALSHI</th><th>NO · POLYMARKET</th><th>SCAN RESULT</th><th class="right">DETAILS</th></tr></thead><tbody>${games.slice(0,limit).map(g=>{
  const k=g.quotes?.kalshi?.asks?.yes,p=g.quotes?.polymarket_us?.asks?.no;
  const blockers=g.alert_blockers||[], label=state.overview.stale?'Stale snapshot':blockers.length?'Data blocked':g.preliminary_opportunities?'Needs recheck':'No qualifying spread';

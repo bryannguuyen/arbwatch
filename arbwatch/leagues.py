@@ -18,6 +18,8 @@ class League:
     poly_name_field: str     # Team field after that prefix in the rules text
     novig_league: str        # Novig catalog league
     novig_codes: dict        # Novig outcome name -> Kalshi code (only where they differ)
+    poly_prefix: bool = True # Polymarket rules text puts a code before the team name
+    novig_blockers: tuple = ()  # Extra reasons Novig pairs in this league can't alert
 
     def novig_code(self, name):
         code = self.novig_codes.get(name, name)
@@ -62,7 +64,30 @@ NHL = League(
     'name', 'NHL', {'LAK': 'LA', 'TBL': 'TB', 'NJD': 'NJ', 'SJS': 'SJ'},
 )
 
-LEAGUES = {league.key: league for league in (NBA, NHL)}
+NFL = League(
+    'nfl', 'NFL', 'KXNFLGAME', 'football_team_full_game_winner', 'professional football',
+    {
+        'ari': ('ARI', 'Arizona'), 'atl': ('ATL', 'Atlanta'), 'bal': ('BAL', 'Baltimore'),
+        'buf': ('BUF', 'Buffalo'), 'car': ('CAR', 'Carolina'), 'chi': ('CHI', 'Chicago'),
+        'cin': ('CIN', 'Cincinnati'), 'cle': ('CLE', 'Cleveland'), 'dal': ('DAL', 'Dallas'),
+        'den': ('DEN', 'Denver'), 'det': ('DET', 'Detroit'), 'gb': ('GB', 'Green Bay'),
+        'hou': ('HOU', 'Houston'), 'ind': ('IND', 'Indianapolis'), 'jax': ('JAC', 'Jacksonville'),
+        'kc': ('KC', 'Kansas City'), 'lac': ('LAC', 'Los Angeles C'), 'lar': ('LAR', 'Los Angeles R'),
+        'lv': ('LV', 'Las Vegas'), 'mia': ('MIA', 'Miami'), 'min': ('MIN', 'Minnesota'),
+        'ne': ('NE', 'New England'), 'no': ('NO', 'New Orleans'), 'nyg': ('NYG', 'New York G'),
+        'nyj': ('NYJ', 'New York J'), 'phi': ('PHI', 'Philadelphia'), 'pit': ('PIT', 'Pittsburgh'),
+        'sea': ('SEA', 'Seattle'), 'sf': ('SF', 'San Francisco'), 'tb': ('TB', 'Tampa Bay'),
+        'ten': ('TEN', 'Tennessee'), 'was': ('WAS', 'Washington'),
+    },
+    {}, 'name', 'NFL', {'JAX': 'JAC', 'WSH': 'WAS'},
+    # Polymarket's rules text uses the full team name with no code in front.
+    poly_prefix=False,
+    # Kalshi and Polymarket US both settle a tie at $0.50 per side, so a two-venue arb
+    # still pays $1. Novig's tie rule for NFL moneylines is unverified: no Novig alerts.
+    novig_blockers=('novig_tie_rule_unverified',),
+)
+
+LEAGUES = {league.key: league for league in (NBA, NHL, NFL)}
 
 
 def by_series(event_ticker: str) -> League | None:

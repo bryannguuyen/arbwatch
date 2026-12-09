@@ -67,11 +67,11 @@ exits 0. A `--once` run exits and leaves status `stopped`.
 
 ## Live price tracking
 
-The free direct feed covers NBA and NHL full-game winners on Kalshi, Polymarket US and
+The free direct feed covers NBA, NHL and NFL full-game winners on Kalshi, Polymarket US and
 (with `novig = true`) Novig. Teams are matched by exact per-league code tables; unknown
 teams or rules text fail closed. `max_games` caps the total across leagues, soonest first.
 Rules templates were re-reviewed on Dec 8, 2026 (both venues changed their NBA wording;
-NHL added).
+NHL and NFL added; NFL ties pay $0.50 per side on both Kalshi and Polymarket US, so their pairs still return $1. Novig NFL pairs stay watch-only until its tie rule is verified).
 
 Set these **top-level** values in your runtime config and restart the service:
 
@@ -81,7 +81,7 @@ source = "live"
 poll_seconds = 5
 
 [live]
-leagues = ["nba", "nhl"]
+leagues = ["nba", "nhl", "nfl"]
 discovery_seconds = 60
 horizon_hours = 48
 max_games = 20

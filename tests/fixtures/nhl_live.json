@@ -571,5 +571,288 @@
    }
   ],
   "start": 1796947200.0
+ },
+ "nfl": {
+  "kalshi": [
+   {
+    "can_close_early": true,
+    "close_time": "2026-12-13T01:15:00Z",
+    "created_time": "2026-12-01T05:01:46.373807Z",
+    "custom_strike": {
+     "football_team": "d1d64188-5cd5-4feb-97ff-8542c9dbeb43"
+    },
+    "early_close_condition": "This market will close and expire after a winner is declared.",
+    "event_ticker": "KXNFLGAME-26DEC10MINNE",
+    "exchange_index": 0,
+    "expected_expiration_time": "2026-12-11T04:15:00Z",
+    "expiration_value": "",
+    "last_price_dollars": "0.3200",
+    "latest_expiration_time": "2026-12-13T01:15:00Z",
+    "market_type": "binary",
+    "no_ask_dollars": "0.6900",
+    "no_bid_dollars": "0.6800",
+    "no_sub_title": "New England",
+    "notional_value_dollars": "1.0000",
+    "occurrence_datetime": "2026-12-11T04:15:00Z",
+    "open_interest_fp": "398279.94",
+    "open_time": "2026-12-01T05:06:00Z",
+    "previous_price_dollars": "0.3200",
+    "previous_yes_ask_dollars": "0.3200",
+    "previous_yes_bid_dollars": "0.3100",
+    "price_level_structure": "linear_cent",
+    "price_ranges": [
+     {
+      "end": "1.0000",
+      "start": "0.0000",
+      "step": "0.0100"
+     }
+    ],
+    "result": "",
+    "rules_primary": "If New England wins the Minnesota vs New England Pro Football game originally scheduled for Dec 10, 2026, then the market resolves to Yes.",
+    "rules_secondary": "The following market refers to the team who wins the Minnesota vs New England Pro Football game originally scheduled for Dec 10, 2026. If the game ends in a tie, the market will resolve to $0.50 for each team. If the game is postponed but begins within 48 hours from its originally scheduled start time, the market will remain open and resolve based on the official final result. If the game is not started within 48 hours, the market will resolve to a fair price.\n\nKalshi is not affiliated, associated, authorized, endorsed by, or in any way officially connected with the Governing League. All trademarks, logos, and brand names are the property of their respective owners.",
+    "settlement_bounds_type": "default",
+    "settlement_timer_seconds": 60,
+    "status": "active",
+    "strike_type": "structured",
+    "ticker": "KXNFLGAME-26DEC10MINNE-NE",
+    "title": "New England wins",
+    "updated_time": "2026-12-01T05:06:00.288003Z",
+    "volume_24h_fp": "338454.73",
+    "volume_fp": "503951.02",
+    "yes_ask_dollars": "0.3200",
+    "yes_ask_size_fp": "679999.92",
+    "yes_bid_dollars": "0.3100",
+    "yes_bid_size_fp": "450320.17",
+    "yes_sub_title": "New England"
+   },
+   {
+    "can_close_early": true,
+    "close_time": "2026-12-13T01:15:00Z",
+    "created_time": "2026-12-01T05:01:46.373807Z",
+    "custom_strike": {
+     "football_team": "2279efa0-9284-4224-9647-09b14f6983ce"
+    },
+    "early_close_condition": "This market will close and expire after a winner is declared.",
+    "event_ticker": "KXNFLGAME-26DEC10MINNE",
+    "exchange_index": 0,
+    "expected_expiration_time": "2026-12-11T04:15:00Z",
+    "expiration_value": "",
+    "last_price_dollars": "0.6900",
+    "latest_expiration_time": "2026-12-13T01:15:00Z",
+    "market_type": "binary",
+    "no_ask_dollars": "0.3200",
+    "no_bid_dollars": "0.3100",
+    "no_sub_title": "Minnesota",
+    "notional_value_dollars": "1.0000",
+    "occurrence_datetime": "2026-12-11T04:15:00Z",
+    "open_interest_fp": "309301.64",
+    "open_time": "2026-12-01T05:06:00Z",
+    "previous_price_dollars": "0.6900",
+    "previous_yes_ask_dollars": "0.6900",
+    "previous_yes_bid_dollars": "0.6800",
+    "price_level_structure": "linear_cent",
+    "price_ranges": [
+     {
+      "end": "1.0000",
+      "start": "0.0000",
+      "step": "0.0100"
+     }
+    ],
+    "result": "",
+    "rules_primary": "If Minnesota wins the Minnesota vs New England Pro Football game originally scheduled for Dec 10, 2026, then the market resolves to Yes.",
+    "rules_secondary": "The following market refers to the team who wins the Minnesota vs New England Pro Football game originally scheduled for Dec 10, 2026. If the game ends in a tie, the market will resolve to $0.50 for each team. If the game is postponed but begins within 48 hours from its originally scheduled start time, the market will remain open and resolve based on the official final result. If the game is not started within 48 hours, the market will resolve to a fair price.\n\nKalshi is not affiliated, associated, authorized, endorsed by, or in any way officially connected with the Governing League. All trademarks, logos, and brand names are the property of their respective owners.",
+    "settlement_bounds_type": "default",
+    "settlement_timer_seconds": 60,
+    "status": "active",
+    "strike_type": "structured",
+    "ticker": "KXNFLGAME-26DEC10MINNE-MIN",
+    "title": "Minnesota wins",
+    "updated_time": "2026-12-01T05:06:00.288003Z",
+    "volume_24h_fp": "163203.27",
+    "volume_fp": "349044.04",
+    "yes_ask_dollars": "0.6900",
+    "yes_ask_size_fp": "1431792.96",
+    "yes_bid_dollars": "0.6800",
+    "yes_bid_size_fp": "42226.94",
+    "yes_sub_title": "Minnesota"
+   }
+  ],
+  "polymarket": [
+   {
+    "id": "2941476",
+    "question": "Who will win in the upcoming football event Minnesota Vikings vs New England Patriots scheduled for December 11, 2026 at 1:15 AM UTC?",
+    "slug": "aec-nfl-min-ne-2026-12-10",
+    "endDate": "2026-12-25T06:15:00Z",
+    "category": "sports",
+    "startDate": "2026-11-26T07:00:05Z",
+    "description": "This market will settle to the winner of the Minnesota Vikings vs New England Patriots professional football game scheduled for December 10, 2026 at 8:15PM ET (as of the listing of the event's first instrument). Overtime is included if played. If the game ends in a tie, the market will settle to $0.50. If the game is delayed, postponed, suspended or otherwise rescheduled to a date and time not within 48 hours of the originally scheduled date and time, the market will settle to the last fair market price. Outcome sourced from the relevant governing body.",
+    "active": true,
+    "marketType": "moneyline",
+    "closed": false,
+    "createdAt": "2026-11-26T07:00:07Z",
+    "updatedAt": "2026-12-09T03:38:47Z",
+    "archived": false,
+    "orderPriceMinTickSize": 0.0025,
+    "gameStartTime": "2026-12-11T01:15:00Z",
+    "manualActivation": false,
+    "sportsMarketType": "football_team_full_game_winner",
+    "marketSides": [
+     {
+      "id": "5882310",
+      "marketSideType": "MARKET_SIDE_TYPE_INSTRUMENT",
+      "identifier": "aec-nfl-min-ne-2026-12-10",
+      "createdAt": "2026-11-26T07:00:07Z",
+      "updatedAt": "2026-11-26T07:00:07Z",
+      "description": "Vikings",
+      "price": "0.6850",
+      "marketId": 2941476,
+      "long": true,
+      "teamId": 68,
+      "team": {
+       "id": 68,
+       "name": "Minnesota Vikings",
+       "abbreviation": "min",
+       "league": "nfl",
+       "record": "9-3",
+       "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/MIN.png",
+       "alias": "Vikings",
+       "safeName": "MIN Vikings",
+       "homeIcon": "https://static.polymarket.us/images/teams/nfl-min/MIN_home.png",
+       "awayIcon": "https://static.polymarket.us/images/teams/nfl-min/MIN_away.png",
+       "colorPrimary": "#4F2683",
+       "providerId": 20,
+       "ordering": "away",
+       "longIcon": "https://static.polymarket.us/images/teams/nfl-min/MIN_home.png",
+       "shortIcon": "https://static.polymarket.us/images/teams/nfl-min/MIN_away.png",
+       "displayAbbreviation": "MIN",
+       "conference": "",
+       "providerIds": [
+        {
+         "provider": "PROVIDER_SPORTSDATAIO",
+         "providerId": "20"
+        },
+        {
+         "provider": "PROVIDER_SPORTRADAR",
+         "providerId": "33405046-04ee-4058-a950-d606f8c30852"
+        },
+        {
+         "provider": "PROVIDER_OPTICODDS",
+         "providerId": "24E4EA618C5E"
+        }
+       ],
+       "longIconDark": "https://static.polymarket.us/images/teams/nfl-min/MIN_home.png",
+       "shortIconDark": "https://static.polymarket.us/images/teams/nfl-min/MIN_away.png",
+       "color": {
+        "light": "#4F2683",
+        "dark": "#734DAC"
+       },
+       "imageDisplayType": "IMAGE_DISPLAY_TYPE_LOGO"
+      },
+      "quote": {
+       "value": "0.6875",
+       "currency": "USD"
+      },
+      "tradable": true
+     },
+     {
+      "id": "5882311",
+      "marketSideType": "MARKET_SIDE_TYPE_INSTRUMENT",
+      "identifier": "aec-nfl-min-ne-2026-12-10",
+      "createdAt": "2026-11-26T07:00:07Z",
+      "updatedAt": "2026-11-26T07:00:07Z",
+      "description": "Patriots",
+      "price": "0.6875",
+      "marketId": 2941476,
+      "long": false,
+      "teamId": 69,
+      "team": {
+       "id": 69,
+       "name": "New England Patriots",
+       "abbreviation": "ne",
+       "league": "nfl",
+       "record": "7-5",
+       "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/NFL+Team+Logos/NE.png",
+       "alias": "Patriots",
+       "safeName": "NE Patriots",
+       "homeIcon": "https://static.polymarket.us/images/teams/nfl-ne/NE_home.png",
+       "awayIcon": "https://static.polymarket.us/images/teams/nfl-ne/NE_away.png",
+       "colorPrimary": "#002244",
+       "providerId": 21,
+       "ordering": "home",
+       "longIcon": "https://static.polymarket.us/images/teams/nfl-ne/NE_home.png",
+       "shortIcon": "https://static.polymarket.us/images/teams/nfl-ne/NE_away.png",
+       "displayAbbreviation": "NE",
+       "conference": "",
+       "providerIds": [
+        {
+         "provider": "PROVIDER_SPORTSDATAIO",
+         "providerId": "21"
+        },
+        {
+         "provider": "PROVIDER_SPORTRADAR",
+         "providerId": "97354895-8c77-4fd4-a860-32e62ea7382a"
+        },
+        {
+         "provider": "PROVIDER_OPTICODDS",
+         "providerId": "04E3F3D69B89"
+        }
+       ],
+       "longIconDark": "https://static.polymarket.us/images/teams/nfl-ne/NE_home.png",
+       "shortIconDark": "https://static.polymarket.us/images/teams/nfl-ne/NE_away.png",
+       "color": {
+        "light": "#002244",
+        "dark": "#43678D"
+       },
+       "imageDisplayType": "IMAGE_DISPLAY_TYPE_LOGO"
+      },
+      "quote": {
+       "value": "0.315",
+       "currency": "USD"
+      },
+      "tradable": true
+     }
+    ],
+    "outcomes": "[\"Vikings\",\"Patriots\"]",
+    "outcomePrices": "[\"0.6850\",\"0.6875\"]",
+    "ep3Status": "OPEN",
+    "status": "MARKET_STATUS_OPEN",
+    "assetPriceTerms": null,
+    "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_MONEYLINE",
+    "hidden": false,
+    "tags": [],
+    "title": "MIN Vikings vs NE Patriots",
+    "feeCoefficient": 0.11,
+    "bestBidQuote": {
+     "value": "0.6850",
+     "currency": "USD"
+    },
+    "bestAskQuote": {
+     "value": "0.6875",
+     "currency": "USD"
+    },
+    "titleShort": "MIN vs NE",
+    "ep3SyncedAt": "2026-11-26T07:00:07Z",
+    "minimumTradeQty": 0.01,
+    "comboEnabled": true,
+    "politics": null,
+    "eventSubcategory": "FOOTBALL",
+    "singlesRfqConfig": {
+     "enabled": true,
+     "midpointDeviation": 0.2,
+     "minOrderValueUsd": 500,
+     "maxQuoteAgeSeconds": 30,
+     "quoteWindows": [
+      {
+       "windowMs": "400"
+      }
+     ],
+     "ruleName": "singles-rfq-half-markets",
+     "version": "singles-half-markets-v3"
+    },
+    "contractTermsUrl": "https://www.polymarketexchange.com/files/product-terms/AEC.pdf"
+   }
+  ],
+  "start": 1796951700.0,
+  "key": "nfl:2026-12-10:MIN:NE"
  }
 }
