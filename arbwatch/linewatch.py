@@ -5,7 +5,7 @@
   Costs no Odds API credits: it only saves what a scan already fetched.
 - Line watches: "ping me when this side reaches +120 on one of my apps" (PickTheOdds).
   Saved in data/watches.json; each watch pings once, then is marked done.
-- Quiet hours: "23:00-08:00" holds phone alerts overnight (they still show on the board).
+- Quiet hours: "23:00-08:00" holds phone alerts overnight (skipped; the board still shows them).
 """
 from datetime import datetime
 from decimal import Decimal, InvalidOperation

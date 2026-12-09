@@ -79,4 +79,4 @@ token_env = "ARBWATCH_NTFY_TOKEN"
 auth_mode = "token" # Use "anonymous" explicitly for a free, random ntfy topic.
 cooldown_seconds = 60
 min_profit_improvement = "1.00"
-# quiet_hours = "23:00-08:00" # Hold phone alerts in this window (your computer's clock). The board still shows everything; line alerts wait until it ends.
+# quiet_hours = "23:00-08:00" # Mute phone alerts in this window (your computer's clock). Arb/+EV pings are skipped (they go stale), line alerts wait until it ends; the board still shows everything.

@@ -165,8 +165,8 @@ Kalshi combos and some exchanges price parlays their own way, so check the payou
 `data/lines.db`, no extra credits), and every market's detail panel draws a chart of how each
 app and the fair price moved. Under the chart, "Ping me when ... hits ..." sets a line alert:
 one phone ping the first scan a side pays your price or better at a bet app. Manage them under
-**Line alerts**. `[notifications] quiet_hours = "23:00-08:00"` holds every phone alert in that
-window. "Hide this game" removes a game from every list on this device.
+**Line alerts**. `[notifications] quiet_hours = "23:00-08:00"` mutes phone alerts in that
+window (arb and +EV pings are skipped since they go stale; line alerts wait and ping after). "Hide this game" removes a game from every list on this device.
 
 **More calculators.** Parlay (with optional EV), hedge an open bet (lock in or just cover your
 stake), round robin and Poisson (goals, shots, runs) join no-vig, EV + Kelly, arb/hedge and the
