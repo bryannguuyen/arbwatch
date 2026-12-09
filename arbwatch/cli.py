@@ -278,7 +278,7 @@ def odds_cycle(cfg, odds, store, deliver, logger):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
@@ -307,6 +307,15 @@ def main(argv=None):
         if args.command == "dashboard":
             from .dashboard import serve
             return serve(cfg, args.port)
+        if args.command == "practice":
+            from . import practice
+            port = 8766 if args.port == 8765 else args.port  # Runs beside the real board.
+            if args.once:
+                r = practice.run(cfg, once=True)
+                print(f"Practice scan: {r.get('markets_received')} markets, {r.get('arbs_found')} arbs, "
+                      f"{r.get('ev_found')} +EV (fake prices)")
+                return 0
+            return practice.run(cfg, port)
         if args.command == "notify-test":
             if cfg.role != "primary" or not cfg.ntfy_url:
                 raise ValueError("Notification test requires a primary and configured ntfy_url")

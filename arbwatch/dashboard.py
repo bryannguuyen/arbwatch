@@ -298,10 +298,11 @@ def integer(params, key, default, low, high):
         raise ValueError('Invalid ' + key) from None
 
 
-def make_server(cfg, port=8765):
+def make_server(cfg, port=8765, tracker_factory=None):
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError('Invalid dashboard port')
     app = Application(cfg)
+    app.tracker_factory = tracker_factory  # Practice mode: Scan now uses the fake feed.
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'Arbwatch'
@@ -408,7 +409,7 @@ def make_server(cfg, port=8765):
                 raw = json.loads(self.rfile.read(length))
                 path = urlsplit(self.path).path
                 if path == '/api/scan':
-                    result = app.scan_now()
+                    result = app.scan_now(getattr(app, 'tracker_factory', None))
                 elif path == '/api/whales':
                     result = app.whales(raw)
                 elif path == '/api/paper/reset':

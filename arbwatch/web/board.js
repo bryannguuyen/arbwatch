@@ -264,9 +264,9 @@ function renderChrome() {
   const next = r.next_call_at ? r.next_call_at - now : null, stale = age != null && age > 6 * 3600;
   const dot = state.error ? 'bad' : r.state === 'ok' ? 'good' : r.state === 'degraded' ? 'warn' : 'idle';
   bar.className = 'scanbar ' + (stale ? 'stale' : '');
-  bar.innerHTML = `<span class="dot ${dot}"></span><span>${r.updated_at ? 'Scanned ' + esc(ago(age)) : 'No scan yet'}</span>${next != null ? `<span>Next ${esc(until(next))}</span>` : ''}<span>${esc(r.markets_received ?? 0)} markets</span>${b.remaining != null ? `<span>${esc(b.remaining)} credits left</span>` : ''}${state.error ? `<span class="err">${esc(state.error)}</span>` : ''}${stale ? '<span class="err">Prices are hours old. Arbs shown may be gone.</span>' : ''}`;
+  bar.innerHTML = (r.practice ? '<span class="practice">PRACTICE: fake prices, nothing real</span>' : '') + `<span class="dot ${dot}"></span><span>${r.updated_at ? 'Scanned ' + esc(ago(age)) : 'No scan yet'}</span>${next != null ? `<span>Next ${esc(until(next))}</span>` : ''}<span>${esc(r.markets_received ?? 0)} markets</span>${b.remaining != null && !r.practice ? `<span>${esc(b.remaining)} credits left</span>` : ''}${state.error ? `<span class="err">${esc(state.error)}</span>` : ''}${stale ? '<span class="err">Prices are hours old. Arbs shown may be gone.</span>' : ''}`;
   const left = b.remaining, total = left != null && b.used != null ? left + b.used : null, frac = total ? left / total : 0;
-  side.innerHTML = left == null ? '' : `<small>Odds API credits</small><b>${esc(left)}</b><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6" rx="3" class="track"/><rect width="${Math.round(frac * 100)}" height="6" rx="3" class="fill"/></svg><span>${total ? esc(b.used) + ' used of ' + esc(total) : ''}</span>`;
+  side.innerHTML = r.practice ? "<small>Practice mode</small><b>Unlimited</b><span>No credits used</span>" : left == null ? '' : `<small>Odds API credits</small><b>${esc(left)}</b><svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6" rx="3" class="track"/><rect width="${Math.round(frac * 100)}" height="6" rx="3" class="fill"/></svg><span>${total ? esc(b.used) + ' used of ' + esc(total) : ''}</span>`;
 }
 
 function render() { renderChrome(); renderList(); }

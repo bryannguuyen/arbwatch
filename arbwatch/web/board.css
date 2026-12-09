@@ -203,3 +203,4 @@ input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);
 .pt-form input{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;height:36px;padding:0 8px;color:var(--text)}
 .pt-form label{display:flex;flex-direction:column;gap:4px;color:var(--sub);font-size:12px}.pt-form input{width:120px}
 .boost{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;margin-left:8px}.boost input{width:64px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;height:30px;padding:0 6px;color:var(--text)}
+.practice{background:var(--warm);color:#1a1200;font-weight:700;border-radius:6px;padding:2px 8px;font-size:12px}

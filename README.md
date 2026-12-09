@@ -219,6 +219,15 @@ and **Bets & bankroll** shows how much your odds beat it. Beating the close over
 is the best early sign your +EV bets are real. **Bets & bankroll** also suggests transfers
 when one app's balance runs low.
 
+## Practice mode (unlimited, no credits)
+
+`python -m arbwatch practice` starts a board at http://127.0.0.1:8766 fed by a fake Odds
+API. It replays the games and markets from your last real scan (or made-up NBA games if
+there is none) with prices that drift every few seconds, so arbs, +EV bets, middles,
+steam and paper trades come and go. It needs no key, spends no credits, sends no phone
+alerts and keeps everything in `data/practice/`, apart from your real scans, bets and paper
+ledger. The board shows a PRACTICE badge. Prices are made up: never bet from it.
+
 ## Kalshi maker arbs, pick'em boosts, Pinnacle
 
 - **Kalshi maker arbs** lists near-arbs that become arbs if you post a Kalshi limit bid
