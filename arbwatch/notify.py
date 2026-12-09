@@ -128,7 +128,25 @@ def middle_message(payload: dict) -> tuple[str, dict]:
     return '\n'.join(lines), headers
 
 
+def line_watch_message(payload: dict) -> tuple[str, dict]:
+    from .linewatch import american
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    venue = NAMES.get(payload['venue'], payload['venue'])
+    lines = [f"LINE ALERT | {payload['title']} | {payload['market']}",
+             f"{payload['outcome']} is {american(payload['odds'])} at {venue} "
+             f"(you asked for {american(payload['target'])} or better).",
+             'Price from the last scan: recheck in the app before betting. No orders placed.']
+    headers = {'Title': 'Arbwatch line alert', 'Priority': 'default'}
+    url = safe_link(payload['venue'], payload.get('url'))
+    if url:
+        lines.append(f'{venue}: {url}')
+        headers['Click'] = url
+    return '\n'.join(lines), headers
+
+
 def message(payload: dict) -> tuple[str, dict]:
+    if payload.get('kind') == 'LINE_WATCH':
+        return line_watch_message(payload)
     if payload.get('kind') == 'ODDS_MIDDLE':
         return middle_message(payload)
     if payload.get('kind') == 'ODDS_MOMENTUM':

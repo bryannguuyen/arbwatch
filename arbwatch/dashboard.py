@@ -155,7 +155,12 @@ class Application:
             r = tracker.report
             paper_new = self.paper('record', getattr(tracker, 'paper_candidates', []))
             self.track_closing(r.get('groups'))
-            return {'ok': True, 'arbs_found': r.get('arbs_found', 0),
+            try:
+                from .linewatch import notify_hits
+                watch_sent = notify_hits(self.cfg, r.get('groups') or [])
+            except (OSError, ValueError, ArithmeticError, TypeError, KeyError):
+                watch_sent = 0
+            return {'ok': True, 'line_alerts_sent': watch_sent, 'arbs_found': r.get('arbs_found', 0),
                     'paper_trades': len(paper_new) if isinstance(paper_new, list) else 0, 'markets': r.get('markets_received', 0),
                     'alerts_sent': self.alert(arbs),
                     'errors': r.get('errors', {}), 'credits_left': (r.get('budget') or {}).get('remaining')}
@@ -174,6 +179,10 @@ class Application:
             for row_id, payload in store.record(arbs, time.time(), self.cfg.cooldown_seconds,
                                                 self.cfg.improvement, deactivate_missing=False):
                 now = time.time()
+                from .linewatch import is_quiet
+                if is_quiet(getattr(self.cfg, 'quiet_hours', '')):
+                    store.delivery(row_id, 'quiet_hours')
+                    continue
                 if not all(-5 <= now - at <= payload['max_age_seconds'] for at in payload['leg_observed_at']):
                     store.delivery(row_id, 'expired')
                     continue
@@ -362,6 +371,14 @@ def make_server(cfg, port=8765, tracker_factory=None):
                     result = {'csrf': app.csrf}
                 elif path.path == '/api/odds':
                     result = app.odds()
+                elif path.path == '/api/lines':
+                    from .linewatch import line_history
+                    gid = params.get('gid', [''])[0][:64]
+                    result = {'gid': gid, 'sides': line_history(app.cfg.data_dir / 'lines.db', gid) if gid.isalnum() else {}}
+                elif path.path == '/api/watches':
+                    from .linewatch import load_watches
+                    result = {'watches': load_watches(app.cfg.data_dir / 'watches.json'),
+                              'quiet_hours': getattr(app.cfg, 'quiet_hours', '')}
                 elif path.path == '/api/paper':
                     result = app.paper('summary')
                 elif path.path == '/api/paper.csv':
@@ -413,6 +430,15 @@ def make_server(cfg, port=8765, tracker_factory=None):
                     result = app.scan_now(getattr(app, 'tracker_factory', None))
                 elif path == '/api/whales':
                     result = app.whales(raw)
+                elif path == '/api/watches':
+                    from .linewatch import add_watch
+                    try:
+                        result = {'ok': True, 'watch': add_watch(app.cfg.data_dir / 'watches.json', raw)}
+                    except ValueError as exc:
+                        return self.send_data({'error': str(exc)}, 400)
+                elif path.startswith('/api/watches/') and path.endswith('/remove'):
+                    from .linewatch import remove_watch
+                    result = {'ok': remove_watch(app.cfg.data_dir / 'watches.json', path.split('/')[3][:32])}
                 elif path == '/api/paper/reset':
                     result = app.paper('reset', raw)
                 elif path == '/api/paper/rebalance':

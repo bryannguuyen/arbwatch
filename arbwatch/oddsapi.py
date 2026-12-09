@@ -23,6 +23,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sqlite3
 import time
 import urllib.error
 import urllib.request
@@ -91,6 +92,9 @@ class OddsSettings:
     # How the vig is removed from reference prices: multiplicative (default),
     # additive, power, or worst (lowest fair chance of the three, most cautious).
     devig: str = 'multiplicative'
+    # Custom fair-odds weights (venue -> 0..10), like Upside's "sharp books only /
+    # Pinnacle only / custom weights". Unlisted reference venues count 1; 0 drops one.
+    fair_weights: dict = field(default_factory=dict)
     # Momentum: reference books moved >= momentum_min (probability points) since the
     # last scan, but a bet venue still shows its old price. Compares scans up to
     # momentum_window_minutes apart.
@@ -136,7 +140,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
-             'ev_reference', 'devig', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
+             'ev_reference', 'devig', 'fair_weights', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
              'middle_max_loss', 'middle_alerts'}
     unknown = set(raw) - known
     if unknown:
@@ -217,6 +221,15 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     devig = raw.get('devig', 'multiplicative')
     if devig not in arbscan.DEVIG_METHODS:
         raise ValueError('oddsapi.devig must be one of: ' + ', '.join(arbscan.DEVIG_METHODS))
+    weights = raw.get('fair_weights', {})
+    if not isinstance(weights, dict):
+        raise ValueError('oddsapi.fair_weights must be a table like { pinnacle = 3, fanduel = 1 }')
+    fair_weights = {}
+    for venue, w in weights.items():
+        if venue not in set(bet) | set(signal) | set(dfs) or type(w) not in (int, float) \
+                or not math.isfinite(w) or not 0 <= w <= 10:
+            raise ValueError('oddsapi.fair_weights: each venue must be one you scan, weight 0 to 10')
+        fair_weights[venue] = money(str(w))
     middle_max_loss = money(raw.get('middle_max_loss', '0.05'))
     if not middle_max_loss.is_finite() or not Decimal(0) <= middle_max_loss <= Decimal('0.25'):
         raise ValueError('oddsapi.middle_max_loss must be from "0" to "0.25" (0.05 = 5%)')
@@ -233,7 +246,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         extra_markets=extra, max_events_per_scan=number('max_events_per_scan', 1, 100, integer=True),
         fees=fees, max_stake=max_stake, ev_min=ev_min,
         ev_min_books=number('ev_min_books', 1, 10, integer=True), ev_alerts=raw.get('ev_alerts', False),
-        ev_reference=reference, devig=devig, momentum_min=momentum_min,
+        ev_reference=reference, devig=devig, fair_weights=fair_weights, momentum_min=momentum_min,
         momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
         momentum_alerts=raw.get('momentum_alerts', False),
         middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False))
@@ -731,7 +744,7 @@ class OddsTracker:
             if ok and s.alerts:
                 arbs.append(arb)
             ref, age = s.reference, s.max_quote_age_seconds
-            fair = arbscan.fair_probabilities(g, ref, now, age, s.devig)
+            fair = arbscan.fair_probabilities(g, ref, now, age, s.devig, s.fair_weights)
             books = arbscan.signal_books(g, ref, now, age)
             evs = []
             if set(ref) & set(s.bet_venues):
@@ -740,7 +753,7 @@ class OddsTracker:
                     others = tuple(r for r in ref if r != venue)
                     n = arbscan.signal_books(g, others, now, age)
                     if others and n >= s.ev_min_books:
-                        evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age, s.devig), n,
+                        evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age, s.devig, s.fair_weights), n,
                                                self.limits.max_cost, now, s.ev_min, (venue,), others)
                 evs.sort(key=lambda b: b.ev, reverse=True)
             elif books >= s.ev_min_books:
@@ -768,7 +781,7 @@ class OddsTracker:
                                  'odds': {q.venue + '|' + q.outcome: str(q.odds) for q in g.quotes
                                           if q.venue in s.bet_venues}}
             rows.append({
-                'event_id': g.event_id, 'sport': g.sport, 'title': g.title,
+                'gid': gid, 'event_id': g.event_id, 'sport': g.sport, 'title': g.title,
                 'commence_at': g.commence_at, 'market': g.label,
                 'best': {o: {'venue': q.venue, 'odds': str(q.odds),
                              'after_fees': str(round(e, 4)), 'age_seconds': round(now - q.observed_at, 1),
@@ -809,6 +822,11 @@ class OddsTracker:
                               'age_seconds': round(now - m.quote.observed_at, 1)} for m in moms],
             })
         self.save_snapshot(snapshot, now)
+        try:  # Line history for the price chart; best effort, no credits.
+            from .linewatch import record_lines
+            record_lines(self.data_dir / 'lines.db', rows, now)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, ArithmeticError):
+            pass
         middles = arbscan.find_middles(found, scan, self.limits.max_cost, now, s.middle_max_loss)
         if s.alerts and s.middle_alerts:
             arbs.extend(middles)
@@ -829,6 +847,7 @@ class OddsTracker:
             'errors': errors, 'arbs_found': sum(r['arb'] is not None for r in rows),
             'ev_found': sum(len(r['ev']) for r in rows), 'ev_min': str(s.ev_min),
             'ev_reference': list(s.reference),
+            'fair_weights': {v: str(w) for v, w in s.fair_weights.items()}, 'devig': s.devig,
             'momentum_found': sum(len(r['momentum']) for r in rows),
             'momentum_min': str(s.momentum_min), 'previous_scan_at': prev_at or None,
             'middles': [m.payload() for m in middles[:200]], 'middle_max_loss': str(s.middle_max_loss),

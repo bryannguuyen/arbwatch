@@ -16,6 +16,7 @@ from .notify import send
 from .oddsapi import OddsApiError
 from .runtime import instance_lock, write_status
 from .store import Store
+from .linewatch import is_quiet, notify_hits
 
 
 @contextmanager
@@ -92,6 +93,12 @@ def run(cfg, once=False):
                 logger.warning('Paper daily summary failed (%s)', type(exc).__name__)
 
         def closing_take(groups):
+            try:
+                n = notify_hits(cfg, groups or [])
+                if n:
+                    logger.info('LINE_WATCH sent %d alert(s)', n)
+            except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+                logger.warning('Line watch check failed (%s)', type(exc).__name__)
             from .bets import track_closing
             try:
                 n = track_closing(cfg.data_dir / "arbwatch.db", groups)
@@ -110,6 +117,9 @@ def run(cfg, once=False):
             for row_id, payload in emitted:
                 logger.info('%s %s', payload['kind'], json.dumps(payload))
                 if cfg.role == 'primary' and cfg.ntfy_url:
+                    if is_quiet(cfg.quiet_hours):
+                        store.delivery(row_id, 'quiet_hours')
+                        continue
                     delivery_at = time.time()
                     observed = payload.get('leg_observed_at') or [
                         payload[key] for key in ('yes_observed_at', 'no_observed_at')]
