@@ -572,6 +572,12 @@ class OddsTracker:
             self.report = {**self.report, 'waiting': next(iter(errors.values()))}
             return []
         self.fresh = True  # A scan was attempted; its report replaces the last one.
+        if events:
+            try:  # Local /v4 odds feed history; no extra credits.
+                from .oddsfeed import record_oddsapi
+                record_oddsapi(self.data_dir, events, self.clock())
+            except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, ArithmeticError):
+                pass
         if len(idle) == len(self.settings.sports):
             self.budget.spend(0, {})  # Space out even free checks.
         arbs = self.evaluate(events, errors, self.clock())

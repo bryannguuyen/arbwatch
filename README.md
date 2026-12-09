@@ -27,6 +27,8 @@ blocked for these contracts. No streaming feed or order placement is implemented
 - GitHub Actions test matrix for macOS, Windows, Linux and Python 3.11–3.14.
 - Live NBA discovery, bounded public polling, market links, comparison reports,
   explicit alert blockers, rate-limit backoff, and outage recovery.
+- A local, Odds-API-shaped `/v4` odds feed with 30 days of history, built from
+  the direct feeds and your own Odds API scans (no extra credits).
 
 ## Quick start: macOS
 
@@ -301,6 +303,39 @@ its separate login service with `scripts/service.py --component dashboard
 --install` using the same runtime/config arguments as the scanner. It binds only
 to `127.0.0.1:8765`; this address is not phone or remote access. See
 [dashboard usage and verification](docs/dashboard.md).
+
+## Your own odds API (live + history)
+
+The dashboard also answers The Odds API's v4 paths, built from prices arbwatch
+already reads, so it costs no credits:
+
+```
+curl "http://127.0.0.1:8765/v4/sports"
+curl "http://127.0.0.1:8765/v4/sports/basketball_nba/odds?markets=h2h&oddsFormat=american"
+curl "http://127.0.0.1:8765/v4/sports/basketball_nba/events"
+curl "http://127.0.0.1:8765/v4/sports/basketball_nba/events/<id>/odds"
+curl "http://127.0.0.1:8765/v4/historical/sports/basketball_nba/odds?date=2026-12-10T02:00:00Z"
+curl "http://127.0.0.1:8765/v4/historical/sports/basketball_nba/events?date=2026-12-10T02:00:00Z"
+```
+
+Supported parameters: `markets`, `bookmakers`, `eventIds`, `oddsFormat`
+(decimal or american), `dateFormat` (iso or unix), `commenceTimeFrom`,
+`commenceTimeTo`, `date` (historical). `apiKey` and `regions` are ignored.
+`upcoming` works as the sport.
+
+Where the data comes from (saved in `data/oddsfeed.db`, kept 30 days):
+
+- `run` with the direct feed on: Kalshi, Polymarket US and Novig moneylines for
+  NBA/NHL/NFL, saved once a minute. Prices are the best ask as decimal odds
+  (1 / price) before fees; `bet_limit` is the contracts at that ask.
+- Every Odds API scan you run (Scan now or auto scan): saved as returned, props
+  included. Nothing extra is fetched.
+
+Limits: it only knows books you already scan, history starts when you start
+recording, and "current" odds leave out any source older than 10 minutes.
+Direct-feed games don't say which team is home, so `home_team`/`away_team` are
+null (see `teams`) unless an Odds API game for the same matchup fills them in.
+Like the rest of the dashboard it only answers on 127.0.0.1.
 
 ## Run on your Mac mini and PC
 

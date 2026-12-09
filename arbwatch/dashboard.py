@@ -365,6 +365,10 @@ def make_server(cfg, port=8765, tracker_factory=None):
                     mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
                             'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]
                     return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
+                if path.path.startswith('/v4/'):
+                    from .oddsfeed import api as feed_api
+                    code, body = feed_api(app.cfg.data_dir, path.path, params, time.time())
+                    return self.send_data(body, code)
                 if path.path == '/api/health':
                     result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
                 elif path.path == '/api/session':
