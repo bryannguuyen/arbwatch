@@ -18,12 +18,6 @@
         "source": "github",
         "repo": "addyosmani/agent-skills"
       }
-    },
-    "perplexity-mcp-server": {
-      "source": {
-        "source": "github",
-        "repo": "perplexityai/modelcontextprotocol"
-      }
     }
   },
   "enabledPlugins": {
@@ -32,7 +26,6 @@
     "claude-code-setup@claude-plugins-official": true,
     "impeccable@impeccable": true,
     "ponytail@ponytail": true,
-    "agent-skills@addy-agent-skills": true,
-    "perplexity@perplexity-mcp-server": true
+    "agent-skills@addy-agent-skills": true
   }
 }
