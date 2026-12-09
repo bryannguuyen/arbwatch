@@ -188,6 +188,18 @@ TOOLS.promo = {
 };
 
 // ---------- Calculators ----------
+// Arb calculator with any number of sides and optional rounding (like PickTheOdds').
+const CA = {odds: ['+105', '+102']};
+const arbLegFields = () => CA.odds.map((o, i) => field('c-leg' + i, `Side ${String.fromCharCode(65 + i)} odds`, o)).join('');
+function arbCalc(decs, total, step) {
+  if (decs.length < 2 || decs.some(d => !(d > 1)) || !(total > 0)) return null;
+  const imp = decs.reduce((a, d) => a + 1 / d, 0);
+  let legs = decs.map(d => ({d, stake: total / (d * imp)}));
+  if (step > 0) legs = legs.map(l => ({...l, stake: Math.max(step, Math.round(l.stake / step) * step)}));
+  legs = legs.map(l => ({...l, pays: l.stake * l.d}));
+  const sum = legs.reduce((a, l) => a + l.stake, 0), worst = Math.min(...legs.map(l => l.pays));
+  return {legs, total: sum, profit: worst - sum, roi: worst / sum - 1, hold: imp - 1, rounded: step > 0};
+}
 function parseOdds(s) {
   s = String(s || '').trim().replace('−', '-');
   if (!s) return null;
@@ -204,7 +216,9 @@ TOOLS.calc = {
   mount: () => `<div class="tool calcs">
    <section class="panel"><h3>No-vig fair odds</h3><div class="form">${field('c-a', 'Side A odds', '-110')}${field('c-b', 'Side B odds', '-110')}</div><div class="out" id="o-novig"></div></section>
    <section class="panel"><h3>EV + Kelly stake</h3><div class="form">${field('c-odds', 'Your odds', '+124')}${field('c-fair', 'Fair win %', '46')}${field('c-bank', 'Bankroll $', '5000')}${field('c-kf', 'Kelly fraction', '0.25')}</div><div class="out" id="o-ev"></div></section>
-   <section class="panel"><h3>Arb / hedge (2 sides)</h3><div class="form">${field('c-x', 'Side A odds', '+105')}${field('c-y', 'Side B odds', '+102')}${field('c-t', 'Total stake $', '100')}</div><div class="out" id="o-arb"></div></section>
+   <section class="panel"><h3>Arb / hedge (2+ sides)</h3><div class="form" id="c-legs">${arbLegFields()}</div>
+    <div class="form">${field('c-t', 'Total stake $', '100')}${field('c-r', 'Round each bet to $ (optional)', '')}</div>
+    <p><button class="mini" data-arbleg="add">Add a side</button> <button class="mini" data-arbleg="remove">Remove a side</button></p><div class="out" id="o-arb"></div></section>
    <section class="panel"><h3>Odds converter</h3><div class="form">${field('c-conv', 'Odds (+150, -120, 2.5)', '+150')}</div><div class="out" id="o-conv"></div></section>
    <p class="note">Enter American (+150, -110) or decimal (2.50) odds. Math only; nothing is sent anywhere.</p></div>`,
   update() {
@@ -220,11 +234,9 @@ TOOLS.calc = {
       const ev = p * o - 1, k = Math.max(0, (p * o - 1) / (o - 1)), stake = k * (num('c-kf') || 0.25) * (num('c-bank') || 0);
       put('o-ev', `EV <b class="${ev > 0 ? 'pos' : 'neg'}">${pctTxt(ev)}</b> · break-even ${(100 / o).toFixed(1)}% · full Kelly ${(k * 100).toFixed(2)}% · suggested stake <b>${money(stake)}</b>`);
     } else put('o-ev', 'Enter your odds and a fair win % between 0 and 100.');
-    const x = parseOdds(v('c-x')), y = parseOdds(v('c-y')), tot = num('c-t');
-    if (x && y && tot > 0) {
-      const imp = 1 / x + 1 / y, sx = tot / (x * imp), sy = tot / (y * imp), ret = tot / imp;
-      put('o-arb', `Stake A <b>${money(sx)}</b> · B <b>${money(sy)}</b> · either way returns ${money(ret)} (<b class="${ret > tot ? 'pos' : 'neg'}">${money(ret - tot, true)}</b>, ${pctTxt(1 / imp - 1)})${ret > tot ? ' · arb!' : ''}`);
-    } else put('o-arb', 'Enter both prices and a stake.');
+    const res = arbCalc(CA.odds.map(parseOdds), num('c-t'), num('c-r'));
+    put('o-arb', !res ? 'Enter every price and a stake.' : `${res.legs.map((l, i) => `${String.fromCharCode(65 + i)} <b>${money(l.stake)}</b> pays ${money(l.pays)}`).join(' · ')}<br>
+      Total ${money(res.total)} · ${res.rounded ? 'worst case' : 'every side'} <b class="${res.profit >= 0 ? 'pos' : 'neg'}">${money(res.profit, true)}</b> (${pctTxt(res.roi)})${res.profit > 0 ? ' · arb!' : ''} · hold ${(res.hold * 100).toFixed(2)}%`);
     const c = parseOdds(v('c-conv'));
     put('o-conv', c ? `American <b>${am(c)}</b> · decimal <b>${c.toFixed(3)}</b> · implied <b>${(100 / c).toFixed(1)}%</b> · Kalshi/Poly price <b>${Math.round(100 / c)}¢</b>` : 'Enter odds.');
   },
@@ -251,7 +263,18 @@ document.addEventListener('click', e => {
 }, true);
 document.addEventListener('input', e => {
   if (e.target.id === 'p-amt') { P.amount = Math.max(1, Number(e.target.value) || 0); return renderList(); }
+  const leg = /^c-leg(\d+)$/.exec(e.target.id || '');
+  if (leg) CA.odds[Number(leg[1])] = e.target.value;
   if (e.target.closest?.('.calcs')) TOOLS.calc.update();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-arbleg]');
+  if (!b) return;
+  if (b.dataset.arbleg === 'add' && CA.odds.length < 8) CA.odds.push('');
+  if (b.dataset.arbleg === 'remove' && CA.odds.length > 2) CA.odds.pop();
+  const box = document.getElementById('c-legs');
+  if (box) box.innerHTML = arbLegFields();
+  TOOLS.calc.update();
 });
 document.addEventListener('change', e => { if (e.target.id === 'p-venue') { P.venue = e.target.value; renderList(); } });
 

@@ -147,6 +147,9 @@ pulls, so it costs no extra credits. +EV wins on average but any single bet can 
 arb. Phone alerts for it are off unless `ev_alerts = true`.
 `ev_reference` picks who sets the fair price. Add a low-vig exchange such as `"novig"` or
 `"prophetx"` to use it as a sharp line; each venue is then priced only against the others.
+`devig` sets how the vig is taken out of the reference prices: `multiplicative` (default),
+`additive`, `power` (shades long shots a bit more), or `worst`, which uses the lowest fair
+chance of all three so a bet only shows when every method agrees it's +EV.
 
 **Momentum.** Each scan saves the FanDuel/DraftKings fair price and your apps' odds. On the next
 scan (within `momentum_window_minutes`), a market where the sharp books moved `momentum_min`
@@ -183,7 +186,13 @@ edge and any arb against your other apps.
 
 **Low hold, promo converter, calculators.** Low hold (formerly Near misses) lists the cheapest
 two-sided markets. The promo converter turns a bonus bet on one app into cash by hedging on
-another. Calculators: no-vig fair odds, EV + Kelly stake, 2-way arb/hedge and an odds converter.
+another. Calculators: no-vig fair odds, EV + Kelly stake, an arb/hedge calculator for 2 to 8 sides
+with optional rounding, and an odds converter.
+
+**Rounded stakes and time found.** The *Round* menu next to Stake rounds every leg to
+$1, $5 or $10 so bets look like normal bets. Payouts are then a little uneven, so the
+card shows the worst-case profit, and rounding never goes over a venue's bet limit.
+Arb cards also show how long ago this device first saw that arb.
 
 **Bets & bankroll.** Log bets (or press *Log these bets* on a card), settle them, and record
 deposits and withdrawals per app. The page totals your bankroll, realized profit and ROI by

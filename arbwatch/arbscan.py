@@ -427,21 +427,66 @@ def qualifies(arb: OddsArb, min_profit: Decimal, min_roi: Decimal) -> bool:
     return arb.profit > 0 and arb.profit >= min_profit and arb.roi >= min_roi
 
 
-def fair_probabilities(group: MarketGroup, venues, now: float, max_age: float) -> dict | None:
-    """No-vig consensus from signal books (e.g. FanDuel, DraftKings). Display only."""
+DEVIG_METHODS = ('multiplicative', 'additive', 'power', 'worst')
+
+
+def _devig_multiplicative(probs: dict) -> dict:
+    total = sum(probs.values(), Decimal(0))
+    return {o: p / total for o, p in probs.items()}
+
+
+def _devig_additive(probs: dict) -> dict | None:
+    """Each side gives back an equal share of the hold. None when a side would go <= 0."""
+    share = (sum(probs.values(), Decimal(0)) - 1) / len(probs)
+    fair = {o: p - share for o, p in probs.items()}
+    return fair if all(p > 0 for p in fair.values()) else None
+
+
+def _devig_power(probs: dict) -> dict:
+    """p_i ** k with k chosen so the chances add up to 1 (shades long shots more)."""
+    lo, hi = Decimal('0.01'), Decimal(100)
+    for _ in range(80):
+        k = (lo + hi) / 2
+        if sum((p ** k for p in probs.values()), Decimal(0)) > 1:
+            lo = k
+        else:
+            hi = k
+    k = (lo + hi) / 2
+    return _devig_multiplicative({o: p ** k for o, p in probs.items()})
+
+
+def devig(probs: dict, method: str = 'multiplicative') -> dict | None:
+    """Fair chances from one book's implied chances. 'worst' = lowest chance per side
+    across the other methods, so EV is only shown when every method agrees."""
+    if method == 'multiplicative':
+        return _devig_multiplicative(probs)
+    if method == 'additive':
+        return _devig_additive(probs)
+    if method == 'power':
+        return _devig_power(probs)
+    if method == 'worst':
+        each = [devig(probs, m) for m in DEVIG_METHODS[:3]]
+        if any(e is None for e in each):
+            return None
+        return {o: min(e[o] for e in each) for o in probs}
+    raise ValueError(f'unknown devig method {method!r}; use one of {", ".join(DEVIG_METHODS)}')
+
+
+def fair_probabilities(group: MarketGroup, venues, now: float, max_age: float,
+                       method: str = 'multiplicative') -> dict | None:
+    """No-vig consensus from signal books (e.g. FanDuel, DraftKings), averaged per book."""
+    if method not in DEVIG_METHODS:
+        raise ValueError(f'unknown devig method {method!r}; use one of {", ".join(DEVIG_METHODS)}')
     per_book = {}
     for q in group.quotes:
         if q.venue in venues and -5 <= now - q.observed_at <= max_age:
             per_book.setdefault(q.venue, {})[q.outcome] = 1 / q.odds
     complete = [p for p in per_book.values() if set(p) == set(group.outcomes)]
-    if not complete:
+    fairs = [devig(p, method) for p in complete]
+    # Fail closed: one book that can't be devigged drops the whole fair price.
+    if not fairs or any(f is None for f in fairs):
         return None
-    fair = {o: Decimal(0) for o in group.outcomes}
-    for probs in complete:
-        total = sum(probs.values(), Decimal(0))
-        for o in group.outcomes:
-            fair[o] += probs[o] / total / len(complete)
-    return fair
+    return {o: sum((f[o] / len(fairs) for f in fairs), Decimal(0)) for o in group.outcomes}
 
 
 def parse_limit(value) -> Decimal | None:
