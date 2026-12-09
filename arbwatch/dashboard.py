@@ -89,6 +89,7 @@ class Application:
                              'bet_venues': list(o.bet_venues), 'signal_venues': list(o.signal_venues),
                              'include_live': o.include_live, 'alerts': o.alerts, 'auto_scan': o.auto_scan,
                              'credits_per_scan': o.cost_per_cycle,
+                             'props_on': bool(o.extra_markets), 'props_games': o.max_events_per_scan,
                              'minutes_between_scans': o.min_minutes_between_calls,
                              'max_credits_per_day': o.max_credits_per_day,
                              'min_credits_left': o.min_credits_left,

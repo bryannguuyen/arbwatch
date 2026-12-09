@@ -238,7 +238,7 @@ function statusView() {
   return `<div class="status">
    <div class="tiles">
     ${tile('Credits left', left == null ? '—' : esc(left.toLocaleString()), left == null ? 'Shows after the first scan' : `Stops at ${s.min_credits_left ?? '—'} to keep a reserve`)}
-    ${tile('Used today', esc(today) + (dayCap ? ` <small>/ ${esc(dayCap)}</small>` : ''), `${s.credits_per_scan ?? '—'} credits per scan (UTC day)`)}
+    ${tile('Used today', esc(today) + (dayCap ? ` <small>/ ${esc(dayCap)}</small>` : ''), `${r.last_scan_credits != null ? 'Last scan used ' + r.last_scan_credits + ' credits' : (s.credits_per_scan ?? '—') + ' credits per scan before props'} (UTC day)`)}
     ${tile('Last scan', r.updated_at ? esc(ago(now - r.updated_at)) : 'never', r.updated_at ? when(r.updated_at) : 'Run arbwatch to start')}
     ${s.auto_scan === false ? tile('Next scan', 'On demand', 'Only when you press Scan now') : tile('Next scan', next == null ? '—' : esc(until(next)), `Every ${s.minutes_between_scans ?? '—'} min while arbwatch runs`)}
    </div>
@@ -295,7 +295,9 @@ async function scanNow() {
   const s = state.data?.settings || {}, left = state.data?.budget?.remaining;
   if (s.source && !['oddsapi', 'all'].includes(s.source)) return toast('Scan now only works with source = "oddsapi" or "all".', 'warn');
   const cost = s.credits_per_scan ?? 3;
-  if (!confirm(`Run a live scan now?\n\nUses up to ${cost} Odds API credits${left != null ? ` (${left} left)` : ''}. Sports with no upcoming games are skipped for free.`)) return;
+  const last = state.data?.report?.last_scan_credits;
+  const props = s.props_on ? `\nPlayer props add about 1 credit per game plus 1 per prop type found, for up to ${s.props_games} game${s.props_games === 1 ? '' : 's'} (often 10 to 30 more).` : '';
+  if (!confirm(`Run a live scan now?\n\nGame lines: ${cost} credit${cost === 1 ? '' : 's'}.${props}${last != null ? `\nYour last scan used ${last} credits.` : ''}${left != null ? `\n${left} credits left.` : ''}\nSports with no upcoming games are skipped for free.`)) return;
   const btn = $('#scan'); btn.disabled = true; btn.textContent = 'Scanning…';
   try {
     const session = await fetch('/api/session', {cache: 'no-store'});

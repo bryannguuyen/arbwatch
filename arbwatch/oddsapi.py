@@ -519,6 +519,7 @@ class OddsTracker:
         # Claim the call slot on disk before any network call, so the tracker and the
         # dashboard's Scan now (separate processes) can't both pass the check above.
         self.budget.claim()
+        before = (self.budget.state.get('day'), self.budget.state.get('credits_today', 0))
         events, errors, idle = [], {}, []
         for sport in self.settings.sports:
             if sport != 'upcoming':
@@ -555,6 +556,8 @@ class OddsTracker:
         if len(idle) == len(self.settings.sports):
             self.budget.spend(0, {})  # Space out even free checks.
         arbs = self.evaluate(events, errors, self.clock())
+        day, today = self.budget.state.get('day'), self.budget.state.get('credits_today', 0)
+        self.report['last_scan_credits'] = today - before[1] if day == before[0] else today
         self.report['sports_without_games'] = idle
         if extra_skipped is not None:
             self.report['extra_markets'] = extra_skipped
