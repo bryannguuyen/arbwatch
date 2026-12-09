@@ -34,18 +34,21 @@ def nba_market_url(venue: str, market: dict, outcome: str) -> str | None:
     if outcome not in ('yes', 'no'):
         raise ValueError('Invalid outcome for market link')
     if venue == 'kalshi':
+        from .leagues import by_series
         ticker, event = market.get('ticker', ''), market.get('event_ticker', '')
-        if (not isinstance(event, str) or not isinstance(ticker, str)
-                or not re.fullmatch(r'KXNBAGAME-[A-Z0-9]+', event)
+        league = by_series(event) if isinstance(event, str) else None
+        if (league is None or not isinstance(ticker, str)
+                or not re.fullmatch(re.escape(league.kalshi_series) + r'-[A-Z0-9]+', event)
                 or not re.fullmatch(re.escape(event) + r'-[A-Z0-9]+', ticker)):
             return None
         query = urlencode({'op_market_ticker': ticker, 'op_order_side': outcome})
-        return f'https://kalshi.com/markets/kxnbagame/x/{event.lower()}?{query}'
+        return f'https://kalshi.com/markets/{league.kalshi_series.lower()}/x/{event.lower()}?{query}'
     if venue == 'polymarket_us':
+        from .leagues import LEAGUES
         slug = market.get('slug', '')
-        if (market.get('sportsMarketType') != 'basketball_team_full_game_winner'
-                or not isinstance(slug, str)
-                or not re.fullmatch(r'aec-nba-[a-z0-9]+-[a-z0-9]+-\d{4}-\d{2}-\d{2}', slug)):
+        league = next((lg for lg in LEAGUES.values() if lg.poly_market_type == market.get('sportsMarketType')), None)
+        if (league is None or not isinstance(slug, str)
+                or not re.fullmatch(r'aec-' + league.key + r'-[a-z0-9]+-[a-z0-9]+-\d{4}-\d{2}-\d{2}', slug)):
             return None
         sides = market.get('marketSides', [])
         if not isinstance(sides, list):
@@ -54,7 +57,7 @@ def nba_market_url(venue: str, market: dict, outcome: str) -> str | None:
         if len(matching) != 1 or not re.fullmatch(r'\d+', str(matching[0].get('id', ''))):
             return None
         query = urlencode({'marketSlug': slug, 'outcomeId': matching[0]['id']})
-        return f'https://polymarket.us/sports/nba/{slug.removeprefix("aec-")}?{query}'
+        return f'https://polymarket.us/sports/{league.key}/{slug.removeprefix("aec-")}?{query}'
     return None
 
 

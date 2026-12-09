@@ -1,0 +1,575 @@
+{
+ "kalshi": [
+  {
+   "can_close_early": true,
+   "close_time": "2026-12-12T00:00:00Z",
+   "created_time": "2026-12-03T02:12:47.802189Z",
+   "custom_strike": {
+    "hockey_team": "25df3a21-8554-4e7d-a3cc-8633360d6d51"
+   },
+   "early_close_condition": "This market will close and expire after a winner is declared.",
+   "event_ticker": "KXNHLGAME-26DEC09DETNJ",
+   "exchange_index": 0,
+   "expected_expiration_time": "2026-12-10T03:00:00Z",
+   "expiration_value": "",
+   "last_price_dollars": "0.6700",
+   "latest_expiration_time": "2026-12-12T00:00:00Z",
+   "market_type": "binary",
+   "no_ask_dollars": "0.3400",
+   "no_bid_dollars": "0.3300",
+   "no_sub_title": "New Jersey",
+   "notional_value_dollars": "1.0000",
+   "occurrence_datetime": "2026-12-10T03:00:00Z",
+   "open_interest_fp": "8280.41",
+   "open_time": "2026-12-03T02:13:00Z",
+   "previous_price_dollars": "0.6700",
+   "previous_yes_ask_dollars": "0.6700",
+   "previous_yes_bid_dollars": "0.6400",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "result": "",
+   "rules_primary": "If New Jersey wins the Detroit vs New Jersey NHL game originally scheduled for Dec 9, 2026, then the market resolves to Yes.",
+   "rules_secondary": "If the game is postponed but begins within 48 hours of its originally scheduled start time, the market will remain open and resolve based on the official final result. If the game is cancelled or not started within 48 hours of its originally scheduled start, all markets will resolve to a fair price.",
+   "settlement_bounds_type": "default",
+   "settlement_timer_seconds": 45,
+   "status": "active",
+   "strike_type": "structured",
+   "ticker": "KXNHLGAME-26DEC09DETNJ-NJ",
+   "title": "New Jersey wins",
+   "updated_time": "2026-12-03T02:13:01.049072Z",
+   "volume_24h_fp": "6816.49",
+   "volume_fp": "8424.47",
+   "yes_ask_dollars": "0.6700",
+   "yes_ask_size_fp": "12077.42",
+   "yes_bid_dollars": "0.6600",
+   "yes_bid_size_fp": "18.07",
+   "yes_sub_title": "New Jersey"
+  },
+  {
+   "can_close_early": true,
+   "close_time": "2026-12-12T00:00:00Z",
+   "created_time": "2026-12-03T02:12:47.802189Z",
+   "custom_strike": {
+    "hockey_team": "2e166d0f-2ebf-4477-84d8-7702257b797f"
+   },
+   "early_close_condition": "This market will close and expire after a winner is declared.",
+   "event_ticker": "KXNHLGAME-26DEC09DETNJ",
+   "exchange_index": 0,
+   "expected_expiration_time": "2026-12-10T03:00:00Z",
+   "expiration_value": "",
+   "last_price_dollars": "0.3500",
+   "latest_expiration_time": "2026-12-12T00:00:00Z",
+   "market_type": "binary",
+   "no_ask_dollars": "0.6700",
+   "no_bid_dollars": "0.6500",
+   "no_sub_title": "Detroit",
+   "notional_value_dollars": "1.0000",
+   "occurrence_datetime": "2026-12-10T03:00:00Z",
+   "open_interest_fp": "774.59",
+   "open_time": "2026-12-03T02:13:00Z",
+   "previous_price_dollars": "0.3700",
+   "previous_yes_ask_dollars": "0.3700",
+   "previous_yes_bid_dollars": "0.3300",
+   "price_level_structure": "linear_cent",
+   "price_ranges": [
+    {
+     "end": "1.0000",
+     "start": "0.0000",
+     "step": "0.0100"
+    }
+   ],
+   "result": "",
+   "rules_primary": "If Detroit wins the Detroit vs New Jersey NHL game originally scheduled for Dec 9, 2026, then the market resolves to Yes.",
+   "rules_secondary": "If the game is postponed but begins within 48 hours of its originally scheduled start time, the market will remain open and resolve based on the official final result. If the game is cancelled or not started within 48 hours of its originally scheduled start, all markets will resolve to a fair price.",
+   "settlement_bounds_type": "default",
+   "settlement_timer_seconds": 45,
+   "status": "active",
+   "strike_type": "structured",
+   "ticker": "KXNHLGAME-26DEC09DETNJ-DET",
+   "title": "Detroit wins",
+   "updated_time": "2026-12-03T02:13:01.049072Z",
+   "volume_24h_fp": "538.22",
+   "volume_fp": "795.54",
+   "yes_ask_dollars": "0.3500",
+   "yes_ask_size_fp": "9693.36",
+   "yes_bid_dollars": "0.3300",
+   "yes_bid_size_fp": "1161.54",
+   "yes_sub_title": "Detroit"
+  }
+ ],
+ "polymarket_event": {
+  "id": "350325",
+  "slug": "nhl-det-nj-2026-12-09",
+  "active": true,
+  "closed": false,
+  "archived": false,
+  "startTime": "2026-12-10T00:00:00Z",
+  "live": false,
+  "ended": false,
+  "markets": [
+   {
+    "id": "3236041",
+    "question": "Who will win in the upcoming hockey event DET Red Wings vs NJD Devils scheduled for December 10, 2026 at 12:00 AM UTC?",
+    "slug": "aec-nhl-det-nj-2026-12-09",
+    "endDate": "2026-12-24T05:00:00Z",
+    "category": "sports",
+    "startDate": "2026-12-05T05:00:32Z",
+    "description": "This market will settle to the winner of the DET Red Wings vs NJD Devils NHL game scheduled for December 9, 2026 at 7:00PM ET (as of the listing of the event's first instrument). Overtime and any shootout are included if played. If the game is delayed, postponed, suspended or otherwise rescheduled to a date and time not within 48 hours of the originally scheduled date and time, the market will settle to the last fair market price. Outcome sourced from NHL.",
+    "active": true,
+    "marketType": "moneyline",
+    "closed": false,
+    "createdAt": "2026-12-05T05:00:32Z",
+    "updatedAt": "2026-12-09T03:38:47Z",
+    "archived": false,
+    "orderPriceMinTickSize": 0.01,
+    "gameStartTime": "2026-12-10T00:00:00Z",
+    "manualActivation": false,
+    "sportsMarketType": "hockey_team_full_game_winner",
+    "marketSides": [
+     {
+      "id": "6471394",
+      "marketSideType": "MARKET_SIDE_TYPE_INSTRUMENT",
+      "identifier": "aec-nhl-det-nj-2026-12-09",
+      "createdAt": "2026-12-05T05:00:32Z",
+      "updatedAt": "2026-12-05T05:00:32Z",
+      "description": "Red Wings",
+      "price": "0.3300",
+      "marketId": 3236041,
+      "long": true,
+      "teamId": 1486,
+      "team": {
+       "id": 1486,
+       "name": "Red Wings",
+       "abbreviation": "det",
+       "league": "nhl",
+       "record": "10-16-3",
+       "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_dark.png",
+       "alias": "Red Wings",
+       "safeName": "Detroit Red Wings",
+       "homeIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_dark.png",
+       "awayIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_dark.png",
+       "colorPrimary": "#ec1f26",
+       "providerId": 3,
+       "ordering": "away",
+       "longIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_light.png",
+       "shortIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_light.png",
+       "displayAbbreviation": "DET",
+       "providerIds": [
+        {
+         "provider": "PROVIDER_SPORTSDATAIO",
+         "providerId": "3"
+        },
+        {
+         "provider": "PROVIDER_SPORTRADAR",
+         "providerId": "44169bb9-0f24-11e2-8525-18a905767e44"
+        },
+        {
+         "provider": "PROVIDER_OPTICODDS",
+         "providerId": "7E1EC8CCB6F0"
+        }
+       ],
+       "longIconDark": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_dark.png",
+       "shortIconDark": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/DET_dark.png",
+       "color": {
+        "light": "#000000",
+        "dark": "#636363"
+       },
+       "imageDisplayType": "IMAGE_DISPLAY_TYPE_LOGO"
+      },
+      "quote": {
+       "value": "0.3500",
+       "currency": "USD"
+      },
+      "tradable": true
+     },
+     {
+      "id": "6471395",
+      "marketSideType": "MARKET_SIDE_TYPE_INSTRUMENT",
+      "identifier": "aec-nhl-det-nj-2026-12-09",
+      "createdAt": "2026-12-05T05:00:32Z",
+      "updatedAt": "2026-12-05T05:00:32Z",
+      "description": "Devils",
+      "price": "0.3500",
+      "marketId": 3236041,
+      "long": false,
+      "teamId": 1493,
+      "team": {
+       "id": 1493,
+       "name": "Devils",
+       "abbreviation": "nj",
+       "league": "nhl",
+       "record": "23-8-0",
+       "logo": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_dark.png",
+       "alias": "Devils",
+       "safeName": "New Jersey Devils",
+       "homeIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_dark.png",
+       "awayIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_dark.png",
+       "colorPrimary": "#f4272b",
+       "providerId": 10,
+       "ordering": "home",
+       "longIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_light.png",
+       "shortIcon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_light.png",
+       "displayAbbreviation": "NJD",
+       "providerIds": [
+        {
+         "provider": "PROVIDER_SPORTSDATAIO",
+         "providerId": "10"
+        },
+        {
+         "provider": "PROVIDER_SPORTRADAR",
+         "providerId": "44174b0c-0f24-11e2-8525-18a905767e44"
+        },
+        {
+         "provider": "PROVIDER_OPTICODDS",
+         "providerId": "B382C1413F50"
+        }
+       ],
+       "longIconDark": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_dark.png",
+       "shortIconDark": "https://polymarket-upload.s3.us-east-2.amazonaws.com/us-logos/NHL/variant/NJ_dark.png",
+       "color": {
+        "light": "#F4272B",
+        "dark": "#858585"
+       },
+       "imageDisplayType": "IMAGE_DISPLAY_TYPE_LOGO"
+      },
+      "quote": {
+       "value": "0.67",
+       "currency": "USD"
+      },
+      "tradable": true
+     }
+    ],
+    "outcomes": "[\"Red Wings\",\"Devils\"]",
+    "outcomePrices": "[\"0.3300\",\"0.3500\"]",
+    "ep3Status": "OPEN",
+    "status": "MARKET_STATUS_OPEN",
+    "assetPriceTerms": null,
+    "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_MONEYLINE",
+    "hidden": false,
+    "tags": [],
+    "title": "Red Wings vs Devils",
+    "feeCoefficient": 0.11,
+    "bestBidQuote": {
+     "value": "0.3300",
+     "currency": "USD"
+    },
+    "bestAskQuote": {
+     "value": "0.3500",
+     "currency": "USD"
+    },
+    "titleShort": "DET vs NJD",
+    "ep3SyncedAt": "2026-12-05T05:00:32Z",
+    "minimumTradeQty": 0.01,
+    "comboEnabled": true,
+    "politics": null,
+    "eventSubcategory": "HOCKEY",
+    "singlesRfqConfig": {
+     "enabled": true,
+     "midpointDeviation": 0.2,
+     "minOrderValueUsd": 500,
+     "maxQuoteAgeSeconds": 30,
+     "quoteWindows": [
+      {
+       "windowMs": "400"
+      }
+     ],
+     "ruleName": "singles-rfq-half-markets",
+     "version": "singles-half-markets-v3"
+    },
+    "contractTermsUrl": "https://www.polymarketexchange.com/files/product-terms/AEC.pdf"
+   }
+  ]
+ },
+ "series": {
+  "ticker": "KXNHLGAME",
+  "fee_type": "quadratic_with_maker_fees",
+  "fee_multiplier": 1,
+  "title": "NHL Game"
+ },
+ "nba_dec": {
+  "kalshi": [
+   {
+    "can_close_early": true,
+    "close_time": "2026-12-13T00:00:00Z",
+    "created_time": "2026-12-06T05:32:48.283694Z",
+    "custom_strike": {
+     "basketball_team": "67468ecc-b868-43a4-b9dc-751a52894bb0"
+    },
+    "early_close_condition": "This market will close and expire after a winner is declared.",
+    "event_ticker": "KXNBAGAME-26DEC10NYKCHA",
+    "exchange_index": 3,
+    "expected_expiration_time": "2026-12-11T03:00:00Z",
+    "expiration_value": "",
+    "last_price_dollars": "0.7100",
+    "latest_expiration_time": "2026-12-13T00:00:00Z",
+    "market_type": "binary",
+    "no_ask_dollars": "0.3000",
+    "no_bid_dollars": "0.2900",
+    "no_sub_title": "New York",
+    "notional_value_dollars": "1.0000",
+    "occurrence_datetime": "2026-12-11T03:00:00Z",
+    "open_interest_fp": "17470.60",
+    "open_time": "2026-12-06T05:37:36.829914Z",
+    "previous_price_dollars": "0.7800",
+    "previous_yes_ask_dollars": "0.7800",
+    "previous_yes_bid_dollars": "0.7600",
+    "price_level_structure": "linear_cent",
+    "price_ranges": [
+     {
+      "end": "1.0000",
+      "start": "0.0000",
+      "step": "0.0100"
+     }
+    ],
+    "result": "",
+    "rules_primary": "If New York wins the New York vs Charlotte Pro Basketball game originally scheduled for Dec 10, 2026, then the market resolves to Yes.",
+    "rules_secondary": "If the New York vs Charlotte game is postponed but begins within 48 hours of its originally scheduled start time, the market will remain open and resolve based on the official final result. If the game is cancelled or not started within 48 hours of its originally scheduled start, all markets will resolve to a fair price.\n\nKalshi is not affiliated, associated, authorized, endorsed by, or in any way officially connected with the Governing League. All trademarks, logos, and brand names are the property of their respective owners.",
+    "settlement_bounds_type": "default",
+    "settlement_timer_seconds": 45,
+    "status": "active",
+    "strike_type": "structured",
+    "ticker": "KXNBAGAME-26DEC10NYKCHA-NYK",
+    "title": "New York wins",
+    "updated_time": "2026-12-06T05:37:37.976624Z",
+    "volume_24h_fp": "19348.73",
+    "volume_fp": "24572.30",
+    "yes_ask_dollars": "0.7100",
+    "yes_ask_size_fp": "667.50",
+    "yes_bid_dollars": "0.7000",
+    "yes_bid_size_fp": "5.00",
+    "yes_sub_title": "New York"
+   },
+   {
+    "can_close_early": true,
+    "close_time": "2026-12-13T00:00:00Z",
+    "created_time": "2026-12-06T05:32:48.283694Z",
+    "custom_strike": {
+     "basketball_team": "7c980c51-fa76-4571-b165-242b2a00f3a1"
+    },
+    "early_close_condition": "This market will close and expire after a winner is declared.",
+    "event_ticker": "KXNBAGAME-26DEC10NYKCHA",
+    "exchange_index": 3,
+    "expected_expiration_time": "2026-12-11T03:00:00Z",
+    "expiration_value": "",
+    "last_price_dollars": "0.3100",
+    "latest_expiration_time": "2026-12-13T00:00:00Z",
+    "market_type": "binary",
+    "no_ask_dollars": "0.7100",
+    "no_bid_dollars": "0.6900",
+    "no_sub_title": "Charlotte",
+    "notional_value_dollars": "1.0000",
+    "occurrence_datetime": "2026-12-11T03:00:00Z",
+    "open_interest_fp": "7309.56",
+    "open_time": "2026-12-06T05:37:36.829914Z",
+    "previous_price_dollars": "0.2100",
+    "previous_yes_ask_dollars": "0.2400",
+    "previous_yes_bid_dollars": "0.2100",
+    "price_level_structure": "linear_cent",
+    "price_ranges": [
+     {
+      "end": "1.0000",
+      "start": "0.0000",
+      "step": "0.0100"
+     }
+    ],
+    "result": "",
+    "rules_primary": "If Charlotte wins the New York vs Charlotte Pro Basketball game originally scheduled for Dec 10, 2026, then the market resolves to Yes.",
+    "rules_secondary": "If the New York vs Charlotte game is postponed but begins within 48 hours of its originally scheduled start time, the market will remain open and resolve based on the official final result. If the game is cancelled or not started within 48 hours of its originally scheduled start, all markets will resolve to a fair price.\n\nKalshi is not affiliated, associated, authorized, endorsed by, or in any way officially connected with the Governing League. All trademarks, logos, and brand names are the property of their respective owners.",
+    "settlement_bounds_type": "default",
+    "settlement_timer_seconds": 45,
+    "status": "active",
+    "strike_type": "structured",
+    "ticker": "KXNBAGAME-26DEC10NYKCHA-CHA",
+    "title": "Charlotte wins",
+    "updated_time": "2026-12-06T05:37:37.976624Z",
+    "volume_24h_fp": "8689.56",
+    "volume_fp": "10568.54",
+    "yes_ask_dollars": "0.3100",
+    "yes_ask_size_fp": "982.77",
+    "yes_bid_dollars": "0.2900",
+    "yes_bid_size_fp": "431.85",
+    "yes_sub_title": "Charlotte"
+   }
+  ],
+  "polymarket": [
+   {
+    "id": "3007085",
+    "question": "Who will win in the upcoming basketball event NY Knicks vs CHA Hornets scheduled for December 11, 2026 at 12:00 AM UTC?",
+    "slug": "aec-nba-ny-cha-2026-12-10",
+    "endDate": "2026-12-25T00:00:00Z",
+    "category": "sports",
+    "startDate": "2026-11-28T09:30:29Z",
+    "description": "This market will settle to the winner of the NY Knicks vs CHA Hornets professional basketball game scheduled for December 10, 2026 at 7:00PM ET (as of the listing of the event's first instrument). Overtime is included if played. If the game is delayed, postponed, suspended or otherwise rescheduled to a date and time not within 48 hours of the originally scheduled date and time, the market will settle to the last fair market price. Outcome sourced from the relevant governing body.",
+    "active": true,
+    "marketType": "moneyline",
+    "closed": false,
+    "createdAt": "2026-11-28T09:31:09Z",
+    "updatedAt": "2026-12-09T03:38:47Z",
+    "archived": false,
+    "orderPriceMinTickSize": 0.01,
+    "gameStartTime": "2026-12-11T00:00:00Z",
+    "manualActivation": false,
+    "sportsMarketType": "basketball_team_full_game_winner",
+    "marketSides": [
+     {
+      "id": "6013522",
+      "marketSideType": "MARKET_SIDE_TYPE_INSTRUMENT",
+      "identifier": "aec-nba-ny-cha-2026-12-10",
+      "createdAt": "2026-11-28T09:31:09Z",
+      "updatedAt": "2026-11-28T09:31:09Z",
+      "description": "Knicks",
+      "price": "0.6900",
+      "marketId": 3007085,
+      "long": true,
+      "teamId": 43,
+      "team": {
+       "id": 43,
+       "name": "New York Knicks",
+       "abbreviation": "ny",
+       "league": "nba",
+       "record": "12-11",
+       "logo": "https://static.polymarket.us/images/teams/nba-ny/NYK_light_inset6.png",
+       "alias": "New York Knicks",
+       "safeName": "Knicks",
+       "homeIcon": "https://static.polymarket.us/images/teams/nba-ny/NYK_light_inset6.png",
+       "awayIcon": "https://static.polymarket.us/images/teams/nba-ny/NYK_light_inset6.png",
+       "colorPrimary": "#ee760c",
+       "providerId": 6,
+       "ordering": "away",
+       "longIcon": "https://static.polymarket.us/images/teams/nba-ny/NYK_light_inset6.png",
+       "shortIcon": "https://static.polymarket.us/images/teams/nba-ny/NYK_light_inset6.png",
+       "displayAbbreviation": "NY",
+       "providerIds": [
+        {
+         "provider": "PROVIDER_SPORTRADAR",
+         "providerId": "583ec70e-fb46-11e1-82cb-f4ce4684ea4c"
+        },
+        {
+         "provider": "PROVIDER_OPTICODDS",
+         "providerId": "6A36E386117E"
+        },
+        {
+         "provider": "PROVIDER_SPORTSDATAIO",
+         "providerId": "6"
+        }
+       ],
+       "longIconDark": "https://static.polymarket.us/images/teams/nba-ny/NYK_dark_inset6.png",
+       "shortIconDark": "https://static.polymarket.us/images/teams/nba-ny/NYK_dark_inset6.png",
+       "color": {
+        "light": "#E57000",
+        "dark": "#C77C3E"
+       },
+       "imageDisplayType": "IMAGE_DISPLAY_TYPE_LOGO"
+      },
+      "quote": {
+       "value": "0.7000",
+       "currency": "USD"
+      },
+      "tradable": true
+     },
+     {
+      "id": "6013523",
+      "marketSideType": "MARKET_SIDE_TYPE_INSTRUMENT",
+      "identifier": "aec-nba-ny-cha-2026-12-10",
+      "createdAt": "2026-11-28T09:31:09Z",
+      "updatedAt": "2026-11-28T09:31:09Z",
+      "description": "Hornets",
+      "price": "0.7000",
+      "marketId": 3007085,
+      "long": false,
+      "teamId": 16,
+      "team": {
+       "id": 16,
+       "name": "Charlotte Hornets",
+       "abbreviation": "cha",
+       "league": "nba",
+       "record": "5-16",
+       "logo": "https://static.polymarket.us/images/teams/nba-cha/CHA_light_inset6.png",
+       "alias": "Charlotte Hornets",
+       "safeName": "Hornets",
+       "homeIcon": "https://static.polymarket.us/images/teams/nba-cha/CHA_light_inset6.png",
+       "awayIcon": "https://static.polymarket.us/images/teams/nba-cha/CHA_light_inset6.png",
+       "colorPrimary": "#1d98b9",
+       "providerId": 2,
+       "ordering": "home",
+       "longIcon": "https://static.polymarket.us/images/teams/nba-cha/CHA_light_inset6.png",
+       "shortIcon": "https://static.polymarket.us/images/teams/nba-cha/CHA_light_inset6.png",
+       "displayAbbreviation": "CHA",
+       "providerIds": [
+        {
+         "provider": "PROVIDER_SPORTSDATAIO",
+         "providerId": "2"
+        },
+        {
+         "provider": "PROVIDER_SPORTRADAR",
+         "providerId": "583ec97e-fb46-11e1-82cb-f4ce4684ea4c"
+        },
+        {
+         "provider": "PROVIDER_OPTICODDS",
+         "providerId": "C65360931346"
+        }
+       ],
+       "longIconDark": "https://static.polymarket.us/images/teams/nba-cha/CHA_dark_inset6.png",
+       "shortIconDark": "https://static.polymarket.us/images/teams/nba-cha/CHA_dark_inset6.png",
+       "color": {
+        "light": "#1D98B9",
+        "dark": "#0096AE"
+       },
+       "imageDisplayType": "IMAGE_DISPLAY_TYPE_LOGO"
+      },
+      "quote": {
+       "value": "0.31",
+       "currency": "USD"
+      },
+      "tradable": true
+     }
+    ],
+    "outcomes": "[\"Knicks\",\"Hornets\"]",
+    "outcomePrices": "[\"0.6900\",\"0.7000\"]",
+    "ep3Status": "OPEN",
+    "status": "MARKET_STATUS_OPEN",
+    "assetPriceTerms": null,
+    "sportsMarketTypeV2": "SPORTS_MARKET_TYPE_MONEYLINE",
+    "hidden": false,
+    "tags": [],
+    "title": "New York Knicks vs Charlotte Hornets",
+    "feeCoefficient": 0.11,
+    "bestBidQuote": {
+     "value": "0.6900",
+     "currency": "USD"
+    },
+    "bestAskQuote": {
+     "value": "0.7000",
+     "currency": "USD"
+    },
+    "titleShort": "NY vs CHA",
+    "ep3SyncedAt": "2026-11-28T09:31:09Z",
+    "minimumTradeQty": 0.01,
+    "comboEnabled": true,
+    "politics": null,
+    "eventSubcategory": "BASKETBALL",
+    "singlesRfqConfig": {
+     "enabled": true,
+     "midpointDeviation": 0.2,
+     "minOrderValueUsd": 500,
+     "maxQuoteAgeSeconds": 30,
+     "quoteWindows": [
+      {
+       "windowMs": "400"
+      }
+     ],
+     "ruleName": "singles-rfq-half-markets",
+     "version": "singles-half-markets-v3"
+    },
+    "contractTermsUrl": "https://www.polymarketexchange.com/files/product-terms/AEC.pdf"
+   }
+  ],
+  "start": 1796947200.0
+ }
+}

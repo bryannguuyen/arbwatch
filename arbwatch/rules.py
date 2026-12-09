@@ -1,4 +1,4 @@
-"""Versioned NBA normal-settlement review. Cancellation risk is never waived.
+"""Versioned NBA/NHL normal-settlement review. Cancellation risk is never waived.
 
 Only exact reviewed text templates qualify for CONDITIONAL opportunities.
 Changes or extra clauses invalidate the review instead of trusting keywords.
@@ -6,7 +6,8 @@ Changes or extra clauses invalidate the review instead of trusting keywords.
 from datetime import datetime, timedelta, timezone
 import hashlib
 
-from .discovery import Match, TEAMS
+from .discovery import Match
+from .leagues import LEAGUES
 
 MONTH_NAMES = ('January', 'February', 'March', 'April', 'May', 'June',
                'July', 'August', 'September', 'October', 'November', 'December')
@@ -18,6 +19,20 @@ REVIEWED = (
     '9a5e40e96a1f8ff668e1eeeeffe790bc11dc2ffb2e21fb29299b8acc0b0ba3f6',
     'cded5a66f7a52ad14ab3255cbb6094106441a631c8b2c4cc96f2757a6cccde52',
 )
+# Every reviewed (Kalshi primary, Kalshi secondary, Polymarket description) template, by league.
+# Dec 8, 2026 re-review: Kalshi dropped "Pro Basketball" and names the teams in the postponement
+# clause; Polymarket says "48 hours" instead of "two days". Same normal-settlement meaning:
+# official winner incl. overtime (and NHL shootout); not played within 48h -> fair price.
+REVIEWED_BY_LEAGUE = {
+    'nba': {REVIEWED, (
+        '1b2ff5c791ae78962a2bff000b52fb71a374df883b3c9c19966b93cbaa3fcbe9',
+        '209e8f8718dad52efa6070622c0f25a818de2af0435e23b2675710de6cd96949',
+        '8b1c5d7703eb1eb3c91232714ce47e77adb7b11c9e91a3d0abb192da1a38e22f')},
+    'nhl': {(
+        '89ed2178ab76132b5add77758dbfad2f1c08fe10f523a8717ececfb6ebaa96d3',
+        'a1af6f132837aaecb814329f3052f52ccd251636fa42eb4ae0ace9aba8794d22',
+        'f8993fdfb2aac1ca0eeac1b8c2f40dba517b208b98c1d8cc5be291157ada4969')},
+}
 
 
 def eastern_time(seconds):
@@ -39,13 +54,15 @@ def template_hashes(match: Match):
     day = f'{MONTH_NAMES[et.month - 1][:3]} {et.day}, {et.year}'
     pm_start = (f'{MONTH_NAMES[et.month - 1]} {et.day}, {et.year} at '
                 f'{et.hour % 12 or 12}:{et.minute:02d}{"AM" if et.hour < 12 else "PM"} ET')
+    league = LEAGUES[getattr(match, 'league', 'nba')]
+    TEAMS = league.teams
     sides = {s['team']['abbreviation']: s['team'] for s in p['marketSides']}
     away, home = p['slug'].split('-')[2:4]
-    # Both LA franchises use "LA" in the venue's text, while their structured
-    # IDs remain distinct. The validated nickname prevents mixing the teams.
+    # The venue's text prefix per team (e.g. both LA NBA teams read "LA"); the
+    # validated team name after it keeps teams apart.
     def label(abbreviation):
-        prefix = 'LA' if abbreviation in ('lal', 'lac') else abbreviation.upper()
-        return f'{prefix} {sides[abbreviation]["safeName"]}'
+        prefix = league.poly_labels.get(abbreviation, abbreviation.upper())
+        return f'{prefix} {sides[abbreviation][league.poly_name_field]}'
     teams = f'{label(away)} vs {label(home)}'
     kalshi_teams = f'{TEAMS[away][1]} vs {TEAMS[home][1]}'
     selected = next(city for code, city in TEAMS.values() if code == match.long_team)
@@ -58,7 +75,8 @@ def template_hashes(match: Match):
     if teams not in description or pm_start not in description:
         raise ValueError('Polymarket rules disagree with the scheduled game')
     description = description.replace(teams, '{TEAMS}', 1).replace(pm_start, '{START}', 1)
-    values = (primary, k['rules_secondary'], description)
+    secondary = k['rules_secondary'].replace(f'If the {kalshi_teams} game', 'If the {TEAMS} game')
+    values = (primary, secondary, description)
     return tuple(hashlib.sha256(' '.join(v.split()).encode()).hexdigest() for v in values)
 
 
@@ -68,7 +86,7 @@ def review(match: Match, policy: str) -> list[str]:
     if policy != 'conditional':
         return ['unknown_alert_policy']
     try:
-        if template_hashes(match) != REVIEWED:
+        if template_hashes(match) not in REVIEWED_BY_LEAGUE.get(getattr(match, 'league', 'nba'), ()):
             return ['rules_changed_or_unreviewed']
     except (KeyError, ValueError, TypeError, AttributeError):
         return ['rules_changed_or_unreviewed']

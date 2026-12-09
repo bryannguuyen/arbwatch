@@ -7,6 +7,7 @@ data_dir = "data" # Resolved relative to this config; keep local to each machine
 poll_seconds = 5 # Delay after each complete cycle; live mode requires at least 5.
 
 [live]
+leagues = ["nba", "nhl"] # free direct feed (Kalshi, Polymarket US, Novig); max_games caps the total, soonest first
 discovery_seconds = 60
 horizon_hours = 48 # Pregame games starting within this window.
 max_games = 20 # Earliest games first; capped at 25 to bound network/storage use.

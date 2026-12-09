@@ -75,7 +75,12 @@ def load(path: str | Path) -> Config:
                             timing(live.get('horizon_hours', 48)), live.get('max_games', 20),
                             live.get('alert_policy', 'strict'), live.get('fee_profile', 'unknown'),
                             timing(live.get('min_seconds_to_start', 60)),
-                            live.get('novig', False), live.get('novig_alerts', False))
+                            live.get('novig', False), live.get('novig_alerts', False),
+                            tuple(live.get('leagues', ['nba', 'nhl'])) if isinstance(live.get('leagues', []), list) else ())
+    from .leagues import LEAGUES
+    if not settings.leagues or len(set(settings.leagues)) != len(settings.leagues) \
+            or any(k not in LEAGUES for k in settings.leagues):
+        raise ValueError('live.leagues must list some of: ' + ', '.join(LEAGUES))
     if type(settings.novig) is not bool or type(settings.novig_alerts) is not bool:
         raise ValueError('live.novig and live.novig_alerts must be true or false')
     if settings.novig_alerts and not settings.novig:

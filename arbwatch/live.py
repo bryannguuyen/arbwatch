@@ -1,4 +1,4 @@
-"""Continuous public NBA REST tracking. No credentials or order-write APIs.
+"""Continuous public NBA/NHL REST tracking. No credentials or order-write APIs.
 
 Catalog matches describe the same game, not equivalent settlement contracts.
 Returned Books retain the capture adapter's closed pure-arbitrage gates.
@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 import urllib.error
 
 from .discovery import match_nba
+from .leagues import LEAGUES, NBA, by_series
 from .fees import estimated_fees, kalshi_coefficient, polymarket_coefficient
 from .freshness import assess
 from . import novig
@@ -25,6 +26,7 @@ from .rules import review
 from .runtime import write_status
 
 PM_EVENTS = 'https://gateway.polymarket.us/v2/leagues/nba/events'
+PM_LEAGUE_EVENTS = 'https://gateway.polymarket.us/v2/leagues/{}/events'
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError)
 
 
@@ -38,6 +40,7 @@ class LiveSettings:
     min_seconds_to_start: float = 60
     novig: bool = False  # Show Novig prices and comparisons.
     novig_alerts: bool = False  # Also allow conditional Novig alerts.
+    leagues: tuple = ('nba', 'nhl')  # Leagues to match; max_games caps the total, soonest first.
 
 
 class PublicClient:
@@ -142,12 +145,53 @@ class LiveTracker:
         self.next_discovery = now + self.settings.discovery_seconds
         self.series = self.fee_changes = None
         self.fee_error = None
+        kalshi_n = events_n = 0
+        matches, stats, failures = [], {}, {}
+        for i, key in enumerate(self.settings.leagues):
+            league = LEAGUES[key]
+            try:
+                kalshi, events, polymarket = self.league_catalog(league)
+            except ERRORS:
+                if i == 0:
+                    raise  # The first league keeps the old all-or-nothing behavior.
+                failures[key] = 'catalog_unavailable'
+                continue
+            found, st = match_nba(kalshi, polymarket, self.clock(), self.settings.horizon_hours,
+                                  self.settings.max_games, league)
+            matches.extend(found)
+            kalshi_n, events_n = kalshi_n + len(kalshi), events_n + len(events)
+            for k2, v in st.items():
+                stats[k2] = stats.get(k2, 0) + v
+        matches.sort(key=lambda m: (m.start_at, m.key))
+        stats['games_over_limit'] = stats.get('games_over_limit', 0) + max(0, len(matches) - self.settings.max_games)
+        self.matches = matches[:self.settings.max_games]
+        current_ids = {m.polymarket['slug'] for m in self.matches}
+        self._previous_exchange_times = {key: value for key, value in self._previous_exchange_times.items()
+                                         if key in current_ids}
+        self.discovery_at = self.clock()
+        self.catalog_status = {'kalshi_markets': kalshi_n, 'polymarket_events': events_n, **stats}
+        if len(self.settings.leagues) > 1:
+            self.catalog_status['leagues'] = {lg: sum(m.league == lg for m in self.matches) for lg in self.settings.leagues}
+        if failures:
+            self.catalog_status['league_errors'] = failures
+        self.discover_novig()
+        try:
+            self.series = {lg: self.fetch(BASES['kalshi'] + '/series/' + LEAGUES[lg].kalshi_series).json()['series']
+                           for lg in sorted({m.league for m in self.matches} or {'nba'})}
+            self.fee_changes = pages(self.fetch, BASES['kalshi'] + '/events/fee_changes',
+                                     'event_fee_changes', cursor=True, size=1000)
+        except ERRORS as exc:
+            self.series = self.fee_changes = None
+            self.fee_error = type(exc).__name__
+
+    def league_catalog(self, league):
+        """Kalshi game markets and Polymarket US pregame markets for one league."""
         with ThreadPoolExecutor(max_workers=2) as pool:
             k = pool.submit(pages, self.fetch, BASES['kalshi'] +
-                            '/markets?series_ticker=KXNBAGAME&status=open',
+                            f'/markets?series_ticker={league.kalshi_series}&status=open',
                             'markets', cursor=True, size=200)
-            p = pool.submit(pages, self.fetch, PM_EVENTS + '?type=sport',
-                            'events', cursor=False, size=50)
+            p = pool.submit(pages, self.fetch, (PM_EVENTS if league is NBA else PM_LEAGUE_EVENTS.format(league.key))
+                            + '?type=sport', 'events', cursor=False, size=50)
             kalshi, events = k.result(), p.result()
         polymarket = []
         for e in events:
@@ -159,33 +203,35 @@ class LiveTracker:
             if not isinstance(markets, list):
                 raise ValueError('Missing event markets')
             polymarket.extend(markets)
-        self.matches, stats = match_nba(kalshi, polymarket, self.clock(),
-                                       self.settings.horizon_hours, self.settings.max_games)
-        current_ids = {m.polymarket['slug'] for m in self.matches}
-        self._previous_exchange_times = {key: value for key, value in self._previous_exchange_times.items()
-                                         if key in current_ids}
-        self.discovery_at = self.clock()
-        self.catalog_status = {'kalshi_markets': len(kalshi), 'polymarket_events': len(events), **stats}
-        self.discover_novig()
-        try:
-            self.series = self.fetch(BASES['kalshi'] + '/series/KXNBAGAME').json()['series']
-            self.fee_changes = pages(self.fetch, BASES['kalshi'] + '/events/fee_changes',
-                                     'event_fee_changes', cursor=True, size=1000)
-        except ERRORS as exc:
-            self.series = self.fee_changes = None
-            self.fee_error = type(exc).__name__
+        return kalshi, events, polymarket
+
+    def series_for(self, match, series=None):
+        """Kalshi fee series for this match's league (accepts the old single-series form)."""
+        series = self.series if series is None else series
+        if isinstance(series, dict) and match.league in series and isinstance(series[match.league], dict):
+            return series[match.league]
+        return series
 
     def discover_novig(self):
         # Failure here never blocks or alters the Kalshi/Polymarket pipeline.
         self.novig_index, self.novig_status = {}, {}
         if not self.settings.novig:
             return
-        try:
-            events = novig.catalog(self.fetch, '/catalog/events')
-            markets = novig.catalog(self.fetch, '/catalog/markets')
-            self.novig_index, self.novig_status = novig.index_nba(markets, events)
-        except ERRORS as exc:
-            self.novig_status = {'novig_discovery_error': type(exc).__name__}
+        for key in self.settings.leagues:
+            league = LEAGUES[key]
+            try:
+                events = novig.catalog(self.fetch, '/catalog/events', league=league.novig_league)
+                markets = novig.catalog(self.fetch, '/catalog/markets', league=league.novig_league)
+                index, status = novig.index_nba(markets, events, league)
+            except ERRORS as exc:
+                if league is NBA:
+                    self.novig_index, self.novig_status = {}, {'novig_discovery_error': type(exc).__name__}
+                    return
+                self.novig_status[f'novig_{key}_error'] = type(exc).__name__
+                continue
+            self.novig_index.update(index)
+            for k2, v in status.items():
+                self.novig_status[k2] = self.novig_status.get(k2, 0) + v
 
     def read_novig(self, match):
         game = novig.find(self.novig_index, match)
@@ -227,7 +273,7 @@ class LiveTracker:
             coefs = {}
             blockers.append('novig_fee_unknown')
         try:
-            series, changes = fee_inputs if fee_inputs is not None else (self.series, self.fee_changes)
+            series, changes = fee_inputs if fee_inputs is not None else (self.series_for(match), self.fee_changes)
             if series is None or changes is None:
                 raise ValueError('Fee metadata unavailable')
             coefs['kalshi'] = kalshi_coefficient(series, changes, match.kalshi['event_ticker'], now)
@@ -300,7 +346,7 @@ class LiveTracker:
         event_response = self.fetch(NOVIG_BASE + '/catalog/events/' + str(market.get('eventId')))
         if not assess(event_response, self.clock(), 60).usable:
             raise ValueError('Novig event freshness unavailable')
-        index, _ = novig.index_nba([market], [event_response.json()])
+        index, _ = novig.index_nba([market], [event_response.json()], LEAGUES[match.league])
         game = novig.find(index, match)
         if game is None or game['market']['marketId'] != market_id:
             raise ValueError('Novig market identity changed')
@@ -421,7 +467,7 @@ class LiveTracker:
         return {
             'schema_version': 1, 'kind': 'LIVE_REST_RESEARCH', 'state': state,
             'updated_at': now, 'source': 'live', 'transport': 'public_rest',
-            'scope': 'NBA pregame full-game winners', 'discovery_at': self.discovery_at,
+            'scope': ' and '.join(LEAGUES[k].name for k in self.settings.leagues) + ' pregame full-game winners', 'discovery_at': self.discovery_at,
             'catalog': {**self.catalog_status, **self.novig_status},
             'novig_watch': self.settings.novig, 'matched_games': 0, 'markets_received': 0,
             'games': [], 'alert_blockers': {blocker: 1} if blocker else {},
@@ -471,7 +517,7 @@ class LiveTracker:
             }
         coefficients = {}
         try:
-            series, changes = fee_inputs if fee_inputs is not None else (self.series, self.fee_changes)
+            series, changes = fee_inputs if fee_inputs is not None else (self.series_for(match), self.fee_changes)
             if series is None or changes is None:
                 raise ValueError('Fee metadata unavailable')
             coefficients['kalshi'] = kalshi_coefficient(
@@ -509,7 +555,7 @@ class LiveTracker:
             'key': match.key, 'title': match.title, 'start_at': match.start_at,
             'evaluated_at': now,
             'yes_team': match.long_team, 'no_team': match.short_team,
-            'rules_fingerprint': match.rules_fingerprint, 'match_version': 'nba_identity_v1',
+            'rules_fingerprint': match.rules_fingerprint, 'match_version': 'nba_identity_v1' if match.league == 'nba' else f'{match.league}_identity_v1',
             'quotes': quotes, 'fee_coefficients': {v: str(c) for v, c in coefficients.items()},
             'comparisons': comparisons, 'alert_blockers': sorted(set(blockers)),
             'alert_eligible': not blockers, 'preliminary_opportunities': len(opportunities),
@@ -541,13 +587,13 @@ class LiveTracker:
                     if not assess(response, self.clock(), 60).usable:
                         raise ValueError('Metadata freshness unavailable')
                 matches, _ = match_nba([km.json()['market']], [pm.json()['market']], self.clock(),
-                                       self.settings.horizon_hours, 1)
+                                       self.settings.horizon_hours, 1, LEAGUES[match.league])
                 if (len(matches) != 1 or matches[0].key != match.key
                         or matches[0].long_team != match.long_team
                         or matches[0].rules_fingerprint != match.rules_fingerprint):
                     raise ValueError('Market identity or rules changed')
                 current = matches[0]
-                series_response = self.fetch(BASES['kalshi'] + '/series/KXNBAGAME')
+                series_response = self.fetch(BASES['kalshi'] + '/series/' + LEAGUES[match.league].kalshi_series)
                 if not assess(series_response, self.clock(), 60).usable:
                     raise ValueError('Fee schedule freshness unavailable')
                 # Event-specific current overrides, including pending changes.

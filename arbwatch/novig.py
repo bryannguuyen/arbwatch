@@ -26,6 +26,7 @@ import json
 import re
 
 from .discovery import TEAMS
+from .leagues import LEAGUES, NBA
 from .links import novig_outcome_url
 from .models import Book, Level, money
 
@@ -43,13 +44,14 @@ def eastern_dates(start: float) -> set[str]:
     return {(utc - timedelta(hours=h)).date().isoformat() for h in (4, 5)}
 
 
-def nba_identity(market: dict, event: dict):
-    """Return (dates, teams, outcome ids by team, start) for a pregame moneyline."""
-    if (event.get('league') != 'NBA' or event.get('status') != 'OPEN_PREGAME'
+def nba_identity(market: dict, event: dict, league=NBA):
+    """Return (dates, teams, outcome ids by team, start) for a pregame moneyline.
+    Teams are Kalshi codes (Novig's names are mapped per league)."""
+    if (event.get('league') != league.novig_league or event.get('status') != 'OPEN_PREGAME'
             or event.get('eventId') != market.get('eventId')
             or market.get('marketType') != 'MONEY' or market.get('status') != 'OPEN'
             or market.get('strike', '0') not in ('0', None)):
-        raise ValueError('Not an open pregame NBA moneyline')
+        raise ValueError('Not an open pregame moneyline')
     if not isinstance(market.get('marketId'), str) or not UUID.fullmatch(market['marketId']):
         raise ValueError('Invalid Novig market id')
     outcomes = market.get('outcomes')
@@ -57,9 +59,9 @@ def nba_identity(market: dict, event: dict):
         raise ValueError('Expected exactly two outcomes')
     by_team = {}
     for o in outcomes:
-        name, outcome_id = o.get('name'), o.get('outcomeId')
-        if name not in CODES or not isinstance(outcome_id, str) or not UUID.fullmatch(outcome_id):
-            raise ValueError('Unknown NBA team outcome')
+        name, outcome_id = league.novig_code(o.get('name')), o.get('outcomeId')
+        if name is None or not isinstance(outcome_id, str) or not UUID.fullmatch(outcome_id):
+            raise ValueError('Unknown team outcome')
         if o.get('status') != 'TBD':
             raise ValueError('Outcome already graded')
         by_team[name] = outcome_id
@@ -72,18 +74,19 @@ def nba_identity(market: dict, event: dict):
     return eastern_dates(start), tuple(sorted(by_team)), by_team, start
 
 
-def index_nba(markets: list[dict], events: list[dict]) -> tuple[dict, dict]:
-    """Index unambiguous games by (Eastern date, sorted team codes)."""
+def index_nba(markets: list[dict], events: list[dict], league=NBA) -> tuple[dict, dict]:
+    """Index unambiguous games by (Eastern date, sorted team codes); league-prefixed
+    keys for leagues other than the NBA."""
     events_by_id = {e.get('eventId'): e for e in events if isinstance(e, dict)}
     found, rejected = defaultdict(list), 0
     for m in markets:
         try:
-            dates, teams, by_team, start = nba_identity(m, events_by_id[m.get('eventId')])
+            dates, teams, by_team, start = nba_identity(m, events_by_id[m.get('eventId')], league)
         except (ValueError, KeyError, TypeError, AttributeError):
             rejected += 1
             continue
         for day in dates:
-            found[(day, teams)].append({'market': m, 'outcomes': by_team, 'start_at': start})
+            found[(day, teams) if league is NBA else (league.key, day, teams)].append({'market': m, 'outcomes': by_team, 'start_at': start})
     index = {key: hits[0] for key, hits in found.items() if len(hits) == 1}
     return index, {'novig_markets': len(markets), 'novig_rejected': rejected,
                    'novig_ambiguous': sum(len(h) > 1 for h in found.values())}
@@ -91,8 +94,9 @@ def index_nba(markets: list[dict], events: list[dict]) -> tuple[dict, dict]:
 
 def find(index: dict, match) -> dict | None:
     """Novig game for an existing Kalshi/Polymarket match, by date, teams and start."""
-    _, day, a, b = match.key.split(':')
-    hit = index.get((day, tuple(sorted((a, b)))))
+    league, day, a, b = match.key.split(':')
+    teams = tuple(sorted((a, b)))
+    hit = index.get((day, teams) if league == 'nba' else (league, day, teams))
     # Same teams twice in a short window would be ambiguous; require close starts.
     if hit is None or abs(hit['start_at'] - match.start_at) > 3 * 3600:
         return None
@@ -167,12 +171,12 @@ def estimated_fees(book: Book, coef: Decimal, limit: int) -> list[Decimal]:
     return fees
 
 
-def catalog(fetch, path: str, max_pages: int = 10) -> list[dict]:
+def catalog(fetch, path: str, max_pages: int = 10, league: str = 'NBA') -> list[dict]:
     """Bounded complete pagination over `items` / `next` / `after`."""
     from urllib.parse import urlencode
     items, seen, token = [], set(), None
     for _ in range(max_pages):
-        params = {'league': 'NBA', 'limit': 500}
+        params = {'league': league, 'limit': 500}
         if path == '/catalog/markets':
             params['marketType'] = 'MONEY'
         if token:
