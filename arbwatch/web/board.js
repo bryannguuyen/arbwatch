@@ -21,9 +21,12 @@ const SPORTS = {basketball_nba: 'NBA', basketball_ncaab: 'NCAAB', basketball_wnb
   americanfootball_nfl: 'NFL', americanfootball_ncaaf: 'NCAAF', baseball_mlb: 'MLB', mma_mixed_martial_arts: 'MMA'};
 const sportName = k => SPORTS[k] || (k.startsWith('soccer_') ? 'Soccer' : k.split('_').pop().toUpperCase());
 const venue = k => VENUES[k] || {name: k, short: k.slice(0, 2).toUpperCase(), cls: 'v-ref', domains: []};
-const state = {data: null, view: 'arbs', when: 'pre', q: '', sel: null, fmt: 'us', stake: null, loading: false, error: null, bets: null, prefill: null, pendingLegs: []};
+const state = {data: null, view: 'arbs', when: 'pre', q: '', sel: null, fmt: 'us', stake: null, round: 0, seen: {}, loading: false, error: null, bets: null, prefill: null, pendingLegs: []};
 
-try { state.fmt = localStorage.getItem('aw-fmt') || 'us'; state.stake = Number(localStorage.getItem('aw-stake')) || null; } catch {}
+try {
+  state.fmt = localStorage.getItem('aw-fmt') || 'us'; state.stake = Number(localStorage.getItem('aw-stake')) || null;
+  state.round = Number(localStorage.getItem('aw-round')) || 0; state.seen = JSON.parse(localStorage.getItem('aw-seen') || '{}') || {};
+} catch {}
 
 // ---------- number helpers (display only; the scanner does the real math in Decimal) ----------
 const money = (v, signed) => {
@@ -76,9 +79,30 @@ function split(row) {
     const most = x.limit * x.e * implied;
     if (most < total) { total = most; cappedBy = x.b.venue; }
   }
+  const legs = info.map(x => ({outcome: x.o, venue: x.b.venue, odds: x.b.odds, e: x.e, stake: total / (x.e * implied), url: x.b.url, limit: x.limit}));
+  if (state.round > 0) return roundSplit(legs, state.round, {implied, wanted, cappedBy});
   const payout = total / implied;
-  return {implied, roi: 1 / implied - 1, profit: payout - total, payout, total, wanted, cappedBy,
-    legs: info.map(x => ({outcome: x.o, venue: x.b.venue, odds: x.b.odds, stake: total / (x.e * implied), url: x.b.url, limit: x.limit}))};
+  return {implied, roi: 1 / implied - 1, profit: payout - total, payout, total, wanted, cappedBy, legs};
+}
+// Round every leg to a whole multiple of step (e.g. $5) so bets look normal. Never rounds
+// above a venue's limit. Profit becomes the worst case of the now-unequal payouts.
+function roundSplit(legs, step, extra) {
+  const r = legs.map(l => {
+    let st = Math.round(l.stake / step) * step;
+    if (l.limit != null && st > l.limit) st = Math.floor(l.limit / step) * step;
+    return {...l, stake: st};
+  });
+  if (r.some(l => !(l.stake > 0))) return {...extra, roi: -1, profit: 0, payout: 0, total: 0, legs: r, rounded: step, tooSmall: true};
+  const total = r.reduce((a, l) => a + l.stake, 0), payout = Math.min(...r.map(l => l.stake * l.e));
+  return {...extra, roi: payout / total - 1, profit: payout - total, payout, total, legs: r, rounded: step};
+}
+// When this market first showed an arb on this device (PickTheOdds-style "time found").
+const seenKey = g => [g.event_id, g.market, g.line || ''].join('|');
+function markSeen(list, now) {
+  let changed = false;
+  for (const g of list) { const k = seenKey(g); if (!state.seen[k]) { state.seen[k] = now; changed = true; } }
+  for (const [k, t] of Object.entries(state.seen)) if (now - t > 2 * 86400) { delete state.seen[k]; changed = true; }
+  if (changed) try { localStorage.setItem('aw-seen', JSON.stringify(state.seen)); } catch {}
 }
 function rows() {
   const r = state.data?.report?.groups || [], now = state.data?.now || Date.now() / 1000, q = state.q.trim().toLowerCase();
@@ -104,9 +128,9 @@ function card(g, kind) {
     return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`;
   }).join('') : `<div class="leg none">${esc(missing(g))}</div>`;
   return `<article class="card ${state.sel === g.id ? 'sel' : ''} ${kind}" data-id="${esc(g.id)}" tabindex="0" aria-label="${esc(g.title)} ${esc(g.market)}">
-   <div class="roi ${roiCls}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) : 'no full set'}</small></div>
+   <div class="roi ${roiCls}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) : 'no full set'}</small>${kind === 'arb' && state.seen[seenKey(g)] ? `<small class="found" title="First seen as an arb on this device">found ${esc(ago((state.data?.now || Date.now() / 1000) - state.seen[seenKey(g)]))}</small>` : ''}</div>
    <div class="ev"><small>${esc(when(g.commence_at))}${g.live ? ' <i class="live">LIVE</i>' : ''}</small><span>${esc(g.title)}</span><small class="mk">${esc(sportName(g.sport))} · <b>${esc(cap(g.market))}</b></small>${g.blockers?.length && kind !== 'arb' ? `<em>${esc(g.blockers.map(blocker).join(' · '))}</em>` : ''}</div>
-   <div class="legs">${legs}${c && kind === 'arb' ? `<button class="log-btn" data-log-arb="${esc(g.id)}">Log these bets</button>` : ''}${c?.cappedBy ? `<div class="cap-note">Capped at ${money(c.total)} total by ${esc(venue(c.cappedBy).name)}'s ${money(c.legs.find(l => l.venue === c.cappedBy)?.limit)} limit</div>` : ''}</div></article>`;
+   <div class="legs">${legs}${c && kind === 'arb' ? `<button class="log-btn" data-log-arb="${esc(g.id)}">Log these bets</button>` : ''}${c?.rounded ? `<div class="cap-note">${c.tooSmall ? `Stake too small to round to $${c.rounded}` : `Rounded to $${c.rounded} · worst case shown`}</div>` : ''}${c?.cappedBy ? `<div class="cap-note">Capped at ${money(c.total)} total by ${esc(venue(c.cappedBy).name)}'s ${money(c.legs.find(l => l.venue === c.cappedBy)?.limit)} limit</div>` : ''}</div></article>`;
 }
 // +EV: one bet priced better than the no-vig fair price. Not an arb: it can lose.
 // Your stake, capped by the venue's bet limit when there is one.
@@ -158,6 +182,7 @@ function renderList() {
   if (state.error && !d) { el.innerHTML = empty('Can’t reach arbwatch', state.error); return; }
   if (!d) return;
   const all = rows(), b = bucket(all), list = b[state.view] || [];
+  markSeen(all.filter(g => g.arb), d.now || Date.now() / 1000);
   $('#n-pre').textContent = all.filter(g => !g.live).length; $('#n-live').textContent = all.filter(g => g.live).length;
   $('#n-arbs').textContent = b.arbs.length; $('#n-ev').textContent = b.ev.length; $('#n-mom').textContent = b.mom.length; $('#n-near').textContent = b.near.length; $('#n-all').textContent = b.all.length;
   const tool = window.TOOLS?.[state.view];
@@ -223,7 +248,7 @@ function renderDetail(g) {
    <div class="d-ev"><small>${esc(when(g.commence_at))}</small><span>${esc(g.title)}</span><small>${esc(sportName(g.sport))} · ${esc(cap(g.market))}</small></div></div>
    ${c ? `<div class="legs d">${c.legs.map(l => { const href = safeURL(l.url, l.venue); return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    ${g.momentum?.length ? `<h3>Momentum</h3><p class="note">FanDuel/DraftKings moved toward this side since your last scan, but these prices stayed the same. Bet before they catch up; any single bet can lose.</p><div class="legs d">${g.momentum.map(m => { const href = safeURL(m.url, m.venue); return `<div class="leg"><span class="out" title="${esc(m.outcome)}">${esc(short(m.outcome))}</span><span class="amt" title="Fair chance: was ${(Number(m.fair_before) * 100).toFixed(1)}%, now ${(Number(m.fair_now) * 100).toFixed(1)}%">+${(Number(m.move) * 100).toFixed(1)} pts</span>${chip(m.venue)}<span class="odds">${esc(odds(m.odds))} · ${pct(Number(m.ev))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
-   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))}, after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
+   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))} (${esc(state.data?.settings?.devig || 'multiplicative')} devig), after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    <h3>Outcomes</h3>${payouts}
    <h3>Odds by venue</h3>${table}
    <p class="note">Profit is after estimated venue fees and assumes both sides fill at these prices. Prices move fast, so check both sites before you bet. FanDuel and DraftKings are reference only (not legal to bet in California).</p>`;
@@ -247,6 +272,7 @@ function statusView() {
     <dt>Sports</dt><dd>${esc((s.sports || r.sports || []).map(sportName).join(', ') || '—')}${r.sports_without_games?.length ? ` <span class="muted">(no games: ${esc(r.sports_without_games.map(sportName).join(', '))})</span>` : ''}</dd>
     <dt>Games / markets</dt><dd>${esc(r.events ?? 0)} games · ${esc(r.markets_received ?? 0)} markets · ${esc(r.arbs_found ?? 0)} arbs · ${esc(r.ev_found ?? 0)} +EV · ${esc(r.momentum_found ?? 0)} momentum</dd>
     <dt>+EV fair price from</dt><dd>${esc(refNames(r.ev_reference))}</dd>
+    <dt>Devig method</dt><dd>${esc(s.devig || 'multiplicative')}</dd>
     <dt>Bet venues</dt><dd>${(s.bet_venues || []).map(v => chip(v) + ' ' + esc(venue(v).name)).join(' &nbsp;')}</dd>
     <dt>Reference</dt><dd>${(s.signal_venues || []).map(v => esc(venue(v).name)).join(', ') || 'none'}</dd>
     <dt>Phone alerts</dt><dd>${s.alerts ? 'On' : 'Off (set alerts = true under [oddsapi])'}</dd>
@@ -474,5 +500,11 @@ $('#stake').addEventListener('input', e => {
 $('#fmt').addEventListener('change', e => { state.fmt = e.target.value; try { localStorage.setItem('aw-fmt', state.fmt); } catch {} renderList(); });
 $('#fmt').value = state.fmt;
 if (state.stake) $('#stake').value = state.stake;
+$('#round').value = String(state.round);
+$('#round').addEventListener('change', e => {
+  state.round = Number(e.target.value) || 0;
+  try { localStorage.setItem('aw-round', state.round); } catch {}
+  renderList();
+});
 load();
 setInterval(load, 20000);

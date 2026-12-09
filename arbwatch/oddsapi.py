@@ -88,6 +88,9 @@ class OddsSettings:
     # exchanges like novig/prophetx can be sharp references too; a venue is never
     # checked against a fair price that includes itself.
     ev_reference: tuple[str, ...] = ()
+    # How the vig is removed from reference prices: multiplicative (default),
+    # additive, power, or worst (lowest fair chance of the three, most cautious).
+    devig: str = 'multiplicative'
     # Momentum: reference books moved >= momentum_min (probability points) since the
     # last scan, but a bet venue still shows its old price. Compares scans up to
     # momentum_window_minutes apart.
@@ -133,7 +136,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'min_minutes_between_calls', 'max_credits_per_day', 'min_credits_left',
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
-             'ev_reference', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
+             'ev_reference', 'devig', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
              'middle_max_loss', 'middle_alerts'}
     unknown = set(raw) - known
     if unknown:
@@ -211,6 +214,9 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     reference = keys('ev_reference', (), BOOK_KEY, allow_empty=True)
     if set(reference) - set(bet) - set(signal):
         raise ValueError('oddsapi.ev_reference may only list venues in bet_venues or signal_venues')
+    devig = raw.get('devig', 'multiplicative')
+    if devig not in arbscan.DEVIG_METHODS:
+        raise ValueError('oddsapi.devig must be one of: ' + ', '.join(arbscan.DEVIG_METHODS))
     middle_max_loss = money(raw.get('middle_max_loss', '0.05'))
     if not middle_max_loss.is_finite() or not Decimal(0) <= middle_max_loss <= Decimal('0.25'):
         raise ValueError('oddsapi.middle_max_loss must be from "0" to "0.25" (0.05 = 5%)')
@@ -227,7 +233,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         extra_markets=extra, max_events_per_scan=number('max_events_per_scan', 1, 100, integer=True),
         fees=fees, max_stake=max_stake, ev_min=ev_min,
         ev_min_books=number('ev_min_books', 1, 10, integer=True), ev_alerts=raw.get('ev_alerts', False),
-        ev_reference=reference, momentum_min=momentum_min,
+        ev_reference=reference, devig=devig, momentum_min=momentum_min,
         momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
         momentum_alerts=raw.get('momentum_alerts', False),
         middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False))
@@ -725,7 +731,7 @@ class OddsTracker:
             if ok and s.alerts:
                 arbs.append(arb)
             ref, age = s.reference, s.max_quote_age_seconds
-            fair = arbscan.fair_probabilities(g, ref, now, age)
+            fair = arbscan.fair_probabilities(g, ref, now, age, s.devig)
             books = arbscan.signal_books(g, ref, now, age)
             evs = []
             if set(ref) & set(s.bet_venues):
@@ -734,7 +740,7 @@ class OddsTracker:
                     others = tuple(r for r in ref if r != venue)
                     n = arbscan.signal_books(g, others, now, age)
                     if others and n >= s.ev_min_books:
-                        evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age), n,
+                        evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age, s.devig), n,
                                                self.limits.max_cost, now, s.ev_min, (venue,), others)
                 evs.sort(key=lambda b: b.ev, reverse=True)
             elif books >= s.ev_min_books:
