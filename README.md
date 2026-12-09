@@ -150,6 +150,27 @@ arb. Phone alerts for it are off unless `ev_alerts = true`.
 `devig` sets how the vig is taken out of the reference prices: `multiplicative` (default),
 `additive`, `power` (shades long shots a bit more), or `worst`, which uses the lowest fair
 chance of all three so a bet only shows when every method agrees it's +EV.
+`[oddsapi] fair_weights = { pinnacle = 3, novig = 2 }` tilts the fair price toward books you
+trust more (0 to 10 each; a book not listed counts 1, and 0 leaves it out).
+
+**Book optimizer.** Pick the app you bet at and every price it has, game lines and props, is
+ranked by EV against the fair price, with the chance to hit, the fair odds and the same bet at
+your other apps in columns. Turn off "+EV only" to see every line.
+
+**Parlay builder.** Builds 2 to 6 leg parlays from +EV legs at one app, one leg per game, under
+a max-odds cap you set. Parlay EV assumes the app pays every leg's odds multiplied together;
+Kalshi combos and some exchanges price parlays their own way, so check the payout in the app.
+
+**Price history and line alerts.** Each scan saves every price (kept 7 days in
+`data/lines.db`, no extra credits), and every market's detail panel draws a chart of how each
+app and the fair price moved. Under the chart, "Ping me when ... hits ..." sets a line alert:
+one phone ping the first scan a side pays your price or better at a bet app. Manage them under
+**Line alerts**. `[notifications] quiet_hours = "23:00-08:00"` holds every phone alert in that
+window. "Hide this game" removes a game from every list on this device.
+
+**More calculators.** Parlay (with optional EV), hedge an open bet (lock in or just cover your
+stake), round robin and Poisson (goals, shots, runs) join no-vig, EV + Kelly, arb/hedge and the
+odds converter.
 
 **Momentum.** Each scan saves the FanDuel/DraftKings fair price and your apps' odds. On the next
 scan (within `momentum_window_minutes`), a market where the sharp books moved `momentum_min`

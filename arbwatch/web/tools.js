@@ -220,6 +220,7 @@ TOOLS.calc = {
     <div class="form">${field('c-t', 'Total stake $', '100')}${field('c-r', 'Round each bet to $ (optional)', '')}</div>
     <p><button class="mini" data-arbleg="add">Add a side</button> <button class="mini" data-arbleg="remove">Remove a side</button></p><div class="out" id="o-arb"></div></section>
    <section class="panel"><h3>Odds converter</h3><div class="form">${field('c-conv', 'Odds (+150, -120, 2.5)', '+150')}</div><div class="out" id="o-conv"></div></section>
+   ${window.EXTRA_CALCS ? EXTRA_CALCS() : ''}
    <p class="note">Enter American (+150, -110) or decimal (2.50) odds. Math only; nothing is sent anywhere.</p></div>`,
   update() {
     const v = id => $('#' + id)?.value, num = id => Number(v(id));
@@ -238,6 +239,7 @@ TOOLS.calc = {
     put('o-arb', !res ? 'Enter every price and a stake.' : `${res.legs.map((l, i) => `${String.fromCharCode(65 + i)} <b>${money(l.stake)}</b> pays ${money(l.pays)}`).join(' · ')}<br>
       Total ${money(res.total)} · ${res.rounded ? 'worst case' : 'every side'} <b class="${res.profit >= 0 ? 'pos' : 'neg'}">${money(res.profit, true)}</b> (${pctTxt(res.roi)})${res.profit > 0 ? ' · arb!' : ''} · hold ${(res.hold * 100).toFixed(2)}%`);
     const c = parseOdds(v('c-conv'));
+    if (window.updateExtraCalcs) updateExtraCalcs(v, put);
     put('o-conv', c ? `American <b>${am(c)}</b> · decimal <b>${c.toFixed(3)}</b> · implied <b>${(100 / c).toFixed(1)}%</b> · Kalshi/Poly price <b>${Math.round(100 / c)}¢</b>` : 'Enter odds.');
   },
 };

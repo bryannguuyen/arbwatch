@@ -38,6 +38,7 @@ ev_min = "0.02" # +EV bets: show exchange prices at least 2% better than the no-
 ev_min_books = 1 # Reference books (FanDuel, DraftKings) that must price both sides. 2 = stricter.
 ev_alerts = false # true: phone alerts for +EV bets too (needs alerts = true). +EV is NOT risk-free.
 # ev_reference = ["novig", "fanduel", "draftkings"] # Who sets the +EV fair price (default: signal_venues). Low-vig exchanges like novig/prophetx can be sharp references; a venue is never checked against itself.
+# fair_weights = { pinnacle = 3, novig = 2 } # Tilt the fair price toward sharper books (0 to 10 each; unlisted = 1, 0 = ignore). Upside-style custom weights.
 # devig = "multiplicative" # How vig is removed for the fair price: multiplicative, additive, power, or worst (lowest fair chance of all three; fewest but safest +EV picks).
 momentum_min = "0.03" # Momentum: FanDuel/DraftKings fair chance moved 3+ points since your last scan while an app kept its old price.
 momentum_window_minutes = 30 # Only compare with a scan this recent. Press Scan now twice, a few minutes apart.
@@ -78,3 +79,4 @@ token_env = "ARBWATCH_NTFY_TOKEN"
 auth_mode = "token" # Use "anonymous" explicitly for a free, random ntfy topic.
 cooldown_seconds = 60
 min_profit_improvement = "1.00"
+# quiet_hours = "23:00-08:00" # Hold phone alerts in this window (your computer's clock). The board still shows everything; line alerts wait until it ends.

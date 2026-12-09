@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>arbwatch · Arb board</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/board.css"><script src="/tools.js" defer></script><script src="/board.js" defer></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>arbwatch · Arb board</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/board.css"><script src="/tools.js" defer></script><script src="/replica.js" defer></script><script src="/board.js" defer></script></head><body>
 <a class="skip" href="#list">Skip to opportunities</a>
 <div class="app">
 <aside class="side" aria-label="Sections">
@@ -7,6 +7,8 @@
   <button class="nav on" data-view="arbs"><span class="ico">◆</span>Arbitrage<b id="n-arbs">0</b></button>
   <button class="nav" data-view="ev"><span class="ico">＋</span>+EV bets<b id="n-ev">0</b></button>
   <button class="nav" data-view="panel"><span class="ico">★</span>+EV panel<b id="n-panel">0</b></button>
+  <button class="nav" data-view="bookopt"><span class="ico">⚑</span>Book optimizer<b id="n-bookopt">0</b></button>
+  <button class="nav" data-view="parlay"><span class="ico">⛓</span>Parlay builder</button>
   <button class="nav" data-view="fantasy"><span class="ico">✓</span>Fantasy props<b id="n-fantasy">0</b></button>
   <button class="nav" data-view="optimizer"><span class="ico">⚙</span>Optimizer</button>
   <button class="nav" data-view="maker"><span class="ico">◧</span>Kalshi maker arbs<b id="n-maker">0</b></button>
@@ -19,6 +21,7 @@
   <button class="nav" data-view="screen"><span class="ico">▦</span>Odds screen</button>
   <button class="nav" data-view="predicts"><span class="ico">?</span>FD/DK Predicts check</button>
   <button class="nav" data-view="promo"><span class="ico">%</span>Promo converter</button>
+  <button class="nav" data-view="watch"><span class="ico">🔔</span>Line alerts<b id="n-watch"></b></button>
   <button class="nav" data-view="calc"><span class="ico">=</span>Calculators</button>
   <button class="nav" data-view="paper"><span class="ico">◎</span>Paper trading<b id="n-paper"></b></button>
   <button class="nav" data-view="bets"><span class="ico">$</span>Bets &amp; bankroll</button>

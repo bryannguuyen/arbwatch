@@ -107,6 +107,7 @@ function markSeen(list, now) {
 function rows() {
   const r = state.data?.report?.groups || [], now = state.data?.now || Date.now() / 1000, q = state.q.trim().toLowerCase();
   return r.map((g, i) => ({...g, id: g.event_id + '|' + g.market + '|' + i, live: g.commence_at <= now, calc: split(g)}))
+    .filter(g => !(window.isHidden && isHidden(g)))
     .filter(g => !q || (g.title + ' ' + sportName(g.sport) + ' ' + g.market).toLowerCase().includes(q));
 }
 function bucket(all) {
@@ -251,6 +252,7 @@ function renderDetail(g) {
    ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))} (${esc(state.data?.settings?.devig || 'multiplicative')} devig), after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    <h3>Outcomes</h3>${payouts}
    <h3>Odds by venue</h3>${table}
+   ${window.extraDetail ? extraDetail(g) : ''}
    <p class="note">Profit is after estimated venue fees and assumes both sides fill at these prices. Prices move fast, so check both sites before you bet. FanDuel and DraftKings are reference only (not legal to bet in California).</p>`;
 }
 
@@ -273,6 +275,7 @@ function statusView() {
     <dt>Games / markets</dt><dd>${esc(r.events ?? 0)} games · ${esc(r.markets_received ?? 0)} markets · ${esc(r.arbs_found ?? 0)} arbs · ${esc(r.ev_found ?? 0)} +EV · ${esc(r.momentum_found ?? 0)} momentum</dd>
     <dt>+EV fair price from</dt><dd>${esc(refNames(r.ev_reference))}</dd>
     <dt>Devig method</dt><dd>${esc(s.devig || 'multiplicative')}</dd>
+    <dt>Fair-odds weights</dt><dd>${Object.keys(r.fair_weights || {}).length ? Object.entries(r.fair_weights).map(([v, w]) => esc(venue(v).name) + ' ×' + esc(w)).join(', ') + ' (others ×1)' : 'Equal (set [oddsapi.fair_weights] to tilt toward sharper books)'}</dd>
     <dt>Bet venues</dt><dd>${(s.bet_venues || []).map(v => chip(v) + ' ' + esc(venue(v).name)).join(' &nbsp;')}</dd>
     <dt>Reference</dt><dd>${(s.signal_venues || []).map(v => esc(venue(v).name)).join(', ') || 'none'}</dd>
     <dt>Phone alerts</dt><dd>${s.alerts ? 'On' : 'Off (set alerts = true under [oddsapi])'}</dd>
