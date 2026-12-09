@@ -23,6 +23,9 @@ that opens this folder (Mac or cloud). Use them like this:
   past ~50 lines or deep nesting, especially in `oddsapi.py` and `dashboard.py`.
 - **grill** (`/grill:roast`): before merging a large PR, especially anything that
   touches alerts, staking or venue links.
+- **Perplexity** (`perplexity_search` / `perplexity_ask`): current venue rules, fee
+  schedules and API docs. Needs `PERPLEXITY_API_KEY` in the environment (never in the
+  repo); without it the server just doesn't start.
 - **humanizer**: README, docs and ntfy alert wording should read plainly.
 
 Not used here: OmniRoute (arbwatch makes no LLM calls), caveman (Bryan wants
