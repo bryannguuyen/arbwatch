@@ -42,6 +42,7 @@ class Application:
         self.started_at = time.time()
         self.csrf = secrets.token_urlsafe(32)
         self.path = self.cfg.data_dir / 'arbwatch.db'
+        self.scan_lock = threading.Lock()
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=3)
@@ -51,7 +52,7 @@ class Application:
     def overview(self):
         now = time.time()
         status = read_json(self.cfg.data_dir / 'status.json')
-        report = read_json(self.cfg.data_dir / 'live.json') if self.cfg.source == 'live' else {}
+        report = read_json(self.cfg.data_dir / 'live.json') if self.cfg.source in ('live', 'all') else {}
         age = now - status.get('heartbeat_at', 0)
         stale = (status.get('state') not in ('ok', 'idle', 'degraded')
                  or not 0 <= age <= max(30, self.cfg.poll_seconds * 4 + (status.get('cycle_seconds') or 0)))
@@ -73,6 +74,118 @@ class Application:
                 'poll_seconds': self.cfg.poll_seconds, 'limits': asdict(self.cfg.limits),
                 'live': asdict(self.cfg.live), 'notifications_configured': bool(self.cfg.ntfy_url),
                 'history_retention_days': 30, 'sample_retention_days': 7, 'sample_max_rows': 50000}}
+
+    def odds(self):
+        """The latest Odds API scan for the arb board. Never includes the API key."""
+        now = time.time()
+        status = read_json(self.cfg.data_dir / 'status.json')
+        report = read_json(self.cfg.data_dir / 'oddsapi.json')
+        budget = read_json(self.cfg.data_dir / 'oddsapi-budget.json')
+        o = getattr(self.cfg, 'oddsapi', None)
+        settings = {'source': self.cfg.source, 'max_cost': str(self.cfg.limits.max_cost),
+                    'min_profit': str(self.cfg.limits.min_profit), 'min_roi': str(self.cfg.limits.min_roi)}
+        if o is not None:
+            settings.update({'sports': list(o.sports), 'markets': list(o.markets),
+                             'bet_venues': list(o.bet_venues), 'signal_venues': list(o.signal_venues),
+                             'include_live': o.include_live, 'alerts': o.alerts, 'auto_scan': o.auto_scan,
+                             'credits_per_scan': o.cost_per_cycle,
+                             'props_on': bool(o.extra_markets), 'props_games': o.max_events_per_scan,
+                             'minutes_between_scans': o.min_minutes_between_calls,
+                             'max_credits_per_day': o.max_credits_per_day,
+                             'min_credits_left': o.min_credits_left,
+                             'key_configured': bool(o.api_key)})
+        report.pop('api_key', None)
+        return {'now': now, 'version': __version__, 'report': report,
+                'budget': report.get('budget') or {k: budget.get(k) for k in
+                          ('day', 'credits_today', 'last_call_at', 'remaining', 'used')},
+                'tracker': {'state': status.get('state'),
+                            'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
+                'settings': settings}
+
+    def paper(self, action, *args):
+        """Paper trading ledger (fake money). action: summary, csv, record, reset."""
+        from .paper import Paper, PaperSettings
+        self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        book = Paper(self.cfg.data_dir / 'paper.db', getattr(self.cfg, 'paper', None) or PaperSettings())
+        try:
+            if action == 'reset':
+                raw = args[0] if args else {}
+                return book.reset(money(str(raw.get('bankroll', book.settings.bankroll))))
+            return getattr(book, action)(*args)
+        except (ValueError, ArithmeticError) as exc:
+            return {'ok': False, 'reason': str(exc) or type(exc).__name__}
+        finally:
+            book.close()
+
+    def whales(self, raw, fetch=None):
+        """Big recent Kalshi sports trades (public tape). Read only."""
+        from . import whales
+        try:
+            amount = money(str(raw.get('min_dollars', '1000')))
+            if not amount.is_finite() or not 50 <= amount <= 1_000_000:
+                raise ValueError
+        except (ValueError, ArithmeticError, AttributeError):
+            return {'ok': False, 'reason': 'min_dollars must be from 50 to 1,000,000'}
+        try:
+            return whales.whales(amount, **({'fetch': fetch} if fetch else {}))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return {'ok': False, 'reason': f'Kalshi trades unavailable ({type(exc).__name__})'}
+
+    def scan_now(self, tracker_factory=None):
+        """One Odds API scan on request. Spends credits and sends phone alerts for
+        arbs (when [oddsapi] alerts = true); never bets."""
+        o = getattr(self.cfg, 'oddsapi', None)
+        if self.cfg.source not in ('oddsapi', 'all') or o is None or not o.api_key:
+            return {'ok': False, 'reason': 'Scan now needs source = "oddsapi" or "all" and an API key in config.toml'}
+        if not self.scan_lock.acquire(blocking=False):
+            return {'ok': False, 'reason': 'A scan is already running'}
+        try:
+            from .oddsapi import OddsApiError, OddsTracker
+            tracker = (tracker_factory or OddsTracker)(o, self.cfg.limits, self.cfg.data_dir)
+            try:
+                arbs = tracker.poll(manual=True) or []
+            except OddsApiError as exc:
+                return {'ok': False, 'reason': str(exc)}
+            reasons = {'scanned_under_a_minute_ago': 'You scanned less than a minute ago',
+                       'daily_credit_cap': 'Today\'s credit cap is used up (max_credits_per_day)',
+                       'credit_reserve': 'Credits are down to your reserve (min_credits_left)'}
+            if not tracker.fresh:
+                why = tracker.report.get('waiting')
+                return {'ok': False, 'reason': reasons.get(why, why or 'Scan skipped')}
+            r = tracker.report
+            paper_new = self.paper('record', getattr(tracker, 'paper_candidates', []))
+            self.track_closing(r.get('groups'))
+            return {'ok': True, 'arbs_found': r.get('arbs_found', 0),
+                    'paper_trades': len(paper_new) if isinstance(paper_new, list) else 0, 'markets': r.get('markets_received', 0),
+                    'alerts_sent': self.alert(arbs),
+                    'errors': r.get('errors', {}), 'credits_left': (r.get('budget') or {}).get('remaining')}
+        finally:
+            self.scan_lock.release()
+
+    def alert(self, arbs, sender=None):
+        """Send Scan now arbs to ntfy, with the tracker's dedup and freshness checks."""
+        if not arbs or self.cfg.role != 'primary' or not self.cfg.ntfy_url:
+            return 0
+        from .notify import send
+        from .store import Store
+        sender = sender or send
+        store, sent = Store(self.path), 0
+        try:
+            for row_id, payload in store.record(arbs, time.time(), self.cfg.cooldown_seconds,
+                                                self.cfg.improvement, deactivate_missing=False):
+                now = time.time()
+                if not all(-5 <= now - at <= payload['max_age_seconds'] for at in payload['leg_observed_at']):
+                    store.delivery(row_id, 'expired')
+                    continue
+                try:
+                    sender(self.cfg.ntfy_url, self.cfg.ntfy_token_env, payload, auth_mode=self.cfg.ntfy_auth_mode)
+                    store.delivery(row_id, 'sent')
+                    sent += 1
+                except Exception:
+                    store.delivery(row_id, 'failed_or_unknown')
+        finally:
+            store.close()
+        return sent
 
     def history(self, params, samples=False):
         page = integer(params, 'page', 0, 0, 100000)
@@ -130,6 +243,19 @@ class Application:
                 'followups': checks, 'trend': trend, 'timezone': 'UTC',
                 'sampling_note': 'Follow-ups use the next scan after 5/15/30 seconds; actual delays vary. Quotes do not prove fills.'}
 
+    def track_closing(self, groups):
+        """Update closing-line prices on logged bets after a scan. Never fails the scan."""
+        from .bets import track_closing
+        try:
+            return track_closing(self.path, groups)
+        except (OSError, sqlite3.Error, ValueError, ArithmeticError, TypeError, KeyError):
+            return 0
+
+    def ledger(self, fn, *args):
+        from .bets import Ledger
+        with closing(sqlite3.connect(self.path, timeout=3)) as db:
+            return getattr(Ledger(db), fn)(*args)
+
     def journal(self, archived=False):
         with closing(self.connect()) as db:
             rows = db.execute('SELECT * FROM journal WHERE archived=? ORDER BY id DESC', (int(archived),)).fetchall()
@@ -173,10 +299,11 @@ def integer(params, key, default, low, high):
         raise ValueError('Invalid ' + key) from None
 
 
-def make_server(cfg, port=8765):
+def make_server(cfg, port=8765, tracker_factory=None):
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError('Invalid dashboard port')
     app = Application(cfg)
+    app.tracker_factory = tracker_factory  # Practice mode: Scan now uses the fake feed.
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'Arbwatch'
@@ -222,21 +349,32 @@ def make_server(cfg, port=8765):
             path = urlsplit(self.path)
             params = parse_qs(path.query)
             try:
-                if path.path in ('/', '/app.js', '/style.css', '/icon.svg'):
-                    name = 'index.html' if path.path == '/' else path.path[1:]
-                    mime = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
-                            'style.css': 'text/css; charset=utf-8', 'icon.svg': 'image/svg+xml'}[name]
+                pages = {'/': 'board.html' if app.cfg.source in ('oddsapi', 'all') else 'index.html',
+                         '/board': 'board.html', '/classic': 'index.html'}
+                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js'):
+                    name = pages.get(path.path) or path.path[1:]
+                    mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
+                            'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]
                     return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
                 if path.path == '/api/health':
                     result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
                 elif path.path == '/api/session':
                     result = {'csrf': app.csrf}
+                elif path.path == '/api/odds':
+                    result = app.odds()
+                elif path.path == '/api/paper':
+                    result = app.paper('summary')
+                elif path.path == '/api/paper.csv':
+                    return self.send_data(app.paper('csv').encode(), content_type='text/csv; charset=utf-8',
+                                          download='arbwatch-paper-trades.csv')
                 elif path.path == '/api/overview':
                     result = app.overview()
                 elif path.path in ('/api/history', '/api/samples'):
                     result = app.history(params, path.path.endswith('samples'))
                 elif path.path == '/api/reports':
                     result = app.reports(integer(params, 'days', 7, 1, 30))
+                elif path.path == '/api/bets':
+                    result = app.ledger('list', bool(integer(params, 'archived', 0, 0, 1)))
                 elif path.path == '/api/journal':
                     result = app.journal(bool(integer(params, 'archived', 0, 0, 1)))
                 elif path.path.startswith(('/api/opportunities/', '/api/samples/')):
@@ -271,7 +409,31 @@ def make_server(cfg, port=8765):
                     return self.send_data({'error': 'Expected bounded JSON request'}, 400)
                 raw = json.loads(self.rfile.read(length))
                 path = urlsplit(self.path).path
-                if path == '/api/journal':
+                if path == '/api/scan':
+                    result = app.scan_now(getattr(app, 'tracker_factory', None))
+                elif path == '/api/whales':
+                    result = app.whales(raw)
+                elif path == '/api/paper/reset':
+                    result = app.paper('reset', raw)
+                elif path == '/api/paper/rebalance':
+                    moved = app.paper('rebalance')
+                    result = app.paper('summary') if isinstance(moved, list) else moved
+                elif path == '/api/bets':
+                    result = app.ledger('save_bet', raw)
+                elif path.startswith('/api/bets/'):
+                    parts = path.split('/')
+                    oid = int(parts[3])
+                    if len(parts) == 5 and parts[4] == 'archive':
+                        result = app.ledger('archive_bet', oid, raw.get('archived'))
+                    elif len(parts) == 4:
+                        result = app.ledger('save_bet', raw, oid)
+                    else:
+                        return self.send_data({'error': 'Not found'}, 404)
+                elif path == '/api/bankroll':
+                    result = app.ledger('add_transaction', raw)
+                elif path.startswith('/api/bankroll/') and path.endswith('/remove'):
+                    result = app.ledger('remove_transaction', int(path.split('/')[3]))
+                elif path == '/api/journal':
                     result = app.save_journal(raw)
                 elif path.startswith('/api/journal/'):
                     parts = path.split('/')

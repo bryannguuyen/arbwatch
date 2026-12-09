@@ -1,4 +1,4 @@
-"""Exact NBA event/side matching for research, NOT settlement equivalence.
+"""Exact NBA/NHL event/side matching for research, NOT settlement equivalence.
 
 No fuzzy title matching. A game must have the same Eastern calendar date and
 two known NBA franchises. Unknown shapes and duplicate identities fail closed.
@@ -13,24 +13,10 @@ import re
 from .marketdata import timestamp
 from .models import money
 
-# Polymarket abbreviation -> (Kalshi ticker suffix, displayed city).
-TEAMS = {
-    'atl': ('ATL', 'Atlanta'), 'bos': ('BOS', 'Boston'),
-    'bkn': ('BKN', 'Brooklyn'), 'cha': ('CHA', 'Charlotte'),
-    'chi': ('CHI', 'Chicago'), 'cle': ('CLE', 'Cleveland'),
-    'dal': ('DAL', 'Dallas'), 'den': ('DEN', 'Denver'),
-    'det': ('DET', 'Detroit'), 'gs': ('GSW', 'Golden State'),
-    'hou': ('HOU', 'Houston'), 'ind': ('IND', 'Indiana'),
-    'lac': ('LAC', 'Los Angeles C'), 'lal': ('LAL', 'Los Angeles L'),
-    'mem': ('MEM', 'Memphis'), 'mia': ('MIA', 'Miami'),
-    'mil': ('MIL', 'Milwaukee'), 'min': ('MIN', 'Minnesota'),
-    'no': ('NOP', 'New Orleans'), 'ny': ('NYK', 'New York'),
-    'okc': ('OKC', 'Oklahoma City'), 'orl': ('ORL', 'Orlando'),
-    'phi': ('PHI', 'Philadelphia'), 'pho': ('PHX', 'Phoenix'),
-    'por': ('POR', 'Portland'), 'sac': ('SAC', 'Sacramento'),
-    'sa': ('SAS', 'San Antonio'), 'tor': ('TOR', 'Toronto'),
-    'uta': ('UTA', 'Utah'), 'was': ('WAS', 'Washington'),
-}
+from .leagues import NBA, League
+
+# Polymarket abbreviation -> (Kalshi ticker suffix, displayed city). NBA, kept for callers.
+TEAMS = NBA.teams
 MONTHS = {s: i + 1 for i, s in enumerate(
     ('JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'))}
 
@@ -45,6 +31,7 @@ class Match:
     long_team: str
     short_team: str
     rules_fingerprint: str
+    league: str = 'nba'
 
 
 def rule_fingerprint(k: dict, p: dict) -> str:
@@ -60,13 +47,14 @@ def rule_blockers(k: dict, p: dict) -> list[str]:
     return ['settlement_equivalence_unverified']
 
 
-def kalshi_identity(m: dict):
+def kalshi_identity(m: dict, league: League = NBA):
     if (m.get('market_type') != 'binary' or m.get('status') != 'active'
             or money(m.get('notional_value_dollars')) != 1):
         raise ValueError('Not an active $1 binary market')
-    match = re.fullmatch(r'KXNBAGAME-(\d{2})([A-Z]{3})(\d{2})([A-Z]+)-([A-Z]+)', m['ticker'])
+    match = re.fullmatch(re.escape(league.kalshi_series) + r'-(\d{2})([A-Z]{3})(\d{2})([A-Z]+)-([A-Z]+)', m['ticker'])
     if not match or m.get('event_ticker') != m['ticker'].rsplit('-', 1)[0]:
-        raise ValueError('Unsupported Kalshi NBA identity')
+        raise ValueError('Unsupported Kalshi game identity')
+    TEAMS = league.teams
     year, month, day, combined, side = match.groups()
     day = date(2000 + int(year), MONTHS[month], int(day)).isoformat()
     teams = [(a, b) for a, _ in TEAMS.values() for b, _ in TEAMS.values()
@@ -80,12 +68,13 @@ def kalshi_identity(m: dict):
     return (day, tuple(sorted(teams[0])), side)
 
 
-def polymarket_identity(m: dict):
-    if (m.get('sportsMarketType') != 'basketball_team_full_game_winner'
+def polymarket_identity(m: dict, league: League = NBA):
+    TEAMS = league.teams
+    if (m.get('sportsMarketType') != league.poly_market_type
             or m.get('marketType') != 'moneyline' or m.get('active') is not True
             or m.get('closed') is not False or m.get('archived') is not False):
         raise ValueError('Not an active NBA full-game winner')
-    match = re.fullmatch(r'aec-nba-([a-z]+)-([a-z]+)-(\d{4}-\d{2}-\d{2})', m['slug'])
+    match = re.fullmatch(r'aec-' + league.key + r'-([a-z]+)-([a-z]+)-(\d{4}-\d{2}-\d{2})', m['slug'])
     if not match:
         raise ValueError('Unsupported Polymarket US identity')
     first, second, day = match.groups()
@@ -101,7 +90,7 @@ def polymarket_identity(m: dict):
     for s in sides:
         team = s['team']
         abbreviation = team['abbreviation']
-        if (team.get('league') != 'nba' or abbreviation not in (first, second)
+        if (team.get('league') != league.key or abbreviation not in (first, second)
                 or s.get('identifier') != m['slug'] or s.get('tradable') is not True):
             raise ValueError('Side does not describe this NBA game')
         by_side[s['long']] = TEAMS[abbreviation][0]
@@ -118,19 +107,20 @@ def polymarket_identity(m: dict):
 
 
 def match_nba(kalshi: list[dict], polymarket: list[dict], now: float,
-              horizon_hours: float, max_games: int) -> tuple[list[Match], dict]:
+              horizon_hours: float, max_games: int, league: League = NBA) -> tuple[list[Match], dict]:
+    """Match one league's games (NBA by default; the name predates other leagues)."""
     index = defaultdict(list)
     rejected = 0
     for m in kalshi:
         try:
-            index[kalshi_identity(m)].append(m)
+            index[kalshi_identity(m, league)].append(m)
         except (ValueError, KeyError, TypeError, AttributeError):
             rejected += 1
     potential = defaultdict(list)
     excluded = 0
     for m in polymarket:
         try:
-            day, teams, long, short, start = polymarket_identity(m)
+            day, teams, long, short, start = polymarket_identity(m, league)
             if not now < start <= now + horizon_hours * 3600:
                 excluded += 1
                 continue
@@ -150,12 +140,15 @@ def match_nba(kalshi: list[dict], polymarket: list[dict], now: float,
                 ambiguous += 1
             continue
         k = ks[0]
-        matches.append(Match(f'nba:{day}:{teams[0]}:{teams[1]}',
+        matches.append(Match(f'{league.key}:{day}:{teams[0]}:{teams[1]}',
                              f'{long} vs {short} ({day})', start, k, p, long, short,
-                             rule_fingerprint(k, p)))
+                             rule_fingerprint(k, p), league.key))
     matches.sort(key=lambda m: (m.start_at, m.key))
     return matches[:max_games], {
         'matched_games_available': len(matches), 'excluded_by_window': excluded,
         'rejected_identities': rejected, 'ambiguous_games': ambiguous,
         'games_over_limit': max(0, len(matches) - max_games),
     }
+
+
+match_games = match_nba  # League-neutral name.

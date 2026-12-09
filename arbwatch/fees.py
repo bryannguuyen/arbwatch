@@ -12,7 +12,7 @@ from .models import Book, money
 
 
 def kalshi_coefficient(series: dict, changes: list[dict], event: str, now: float) -> Decimal:
-    if series.get('ticker') != 'KXNBAGAME':
+    if series.get('ticker') != str(event).split('-', 1)[0] or series.get('ticker') not in ('KXNBAGAME', 'KXNHLGAME', 'KXNFLGAME'):
         raise ValueError('Wrong fee series')
     fee_type, multiplier = series.get('fee_type'), series.get('fee_multiplier')
     applicable = [c for c in changes if c.get('event_ticker') == event
@@ -127,7 +127,7 @@ def kalshi_fee_ceiling_per_contract(coefficient: Decimal, cap: Decimal,
 
 
 def fee_ceiling(venue: str, coefficient: Decimal, cap: Decimal, quantity: int,
-                *, grid=(), side='yes') -> Decimal:
+                *, grid=(), side='yes', fills=None) -> Decimal:
     if type(quantity) is not int or quantity <= 0 or not 0 < cap < 1:
         raise ValueError('Invalid size or price cap')
     if venue == 'kalshi':
@@ -142,4 +142,15 @@ def fee_ceiling(venue: str, coefficient: Decimal, cap: Decimal, quantity: int,
         peak = min(cap, Decimal('.5'))
         return (coefficient * quantity * peak * (1 - peak)).quantize(
             Decimal('.01'), rounding=ROUND_HALF_EVEN)
+    if venue == 'novig':
+        # Taker fee c * P * (1 - P) per contract at the fill price P <= cap.
+        # Rounding is undocumented: take the worst P, and allow up to one cent
+        # of round-up for EVERY fill (one per resting order that can be hit).
+        if not 0 <= coefficient <= 1:
+            raise ValueError('Unsupported fee coefficient')
+        if type(fills) is not int or fills < 1:
+            raise ValueError('Novig fee ceiling needs the number of possible fills')
+        peak = min(cap, Decimal('.5'))
+        exact = coefficient * quantity * peak * (1 - peak)
+        return ceil_grid(exact, Decimal('.01')) + (Decimal('.01') * (fills - 1) if exact else 0)
     raise ValueError('Unsupported fee venue')

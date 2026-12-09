@@ -7,6 +7,8 @@ import tomllib
 from .engine import Limits
 from .models import money
 from .live import LiveSettings
+from .oddsapi import OddsSettings, load_settings as load_odds
+from .paper import PaperSettings, load_settings as load_paper
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,8 @@ class Config:
     improvement: Decimal
     ntfy_auth_mode: str = "token"
     live: LiveSettings = LiveSettings()
+    oddsapi: OddsSettings = OddsSettings()
+    paper: PaperSettings = PaperSettings()
 
 
 def load(path: str | Path) -> Config:
@@ -34,7 +38,7 @@ def load(path: str | Path) -> Config:
         raise ValueError("Live execution is not implemented. mode must be paper.")
     role = raw.get("role", "observer")
     source = raw.get("source", "demo")
-    if role not in ("primary", "observer") or source not in ("demo", "snapshot", "live"):
+    if role not in ("primary", "observer") or source not in ("demo", "snapshot", "live", "oddsapi", "all"):
         raise ValueError("Invalid role or source")
     r = raw.get("risk", {})
     n = raw.get("notifications", {})
@@ -70,10 +74,20 @@ def load(path: str | Path) -> Config:
     settings = LiveSettings(timing(live.get('discovery_seconds', 60)),
                             timing(live.get('horizon_hours', 48)), live.get('max_games', 20),
                             live.get('alert_policy', 'strict'), live.get('fee_profile', 'unknown'),
-                            timing(live.get('min_seconds_to_start', 60)))
+                            timing(live.get('min_seconds_to_start', 60)),
+                            live.get('novig', False), live.get('novig_alerts', False),
+                            tuple(live.get('leagues', ['nba', 'nhl', 'nfl'])) if isinstance(live.get('leagues', []), list) else ())
+    from .leagues import LEAGUES
+    if not settings.leagues or len(set(settings.leagues)) != len(settings.leagues) \
+            or any(k not in LEAGUES for k in settings.leagues):
+        raise ValueError('live.leagues must list some of: ' + ', '.join(LEAGUES))
+    if type(settings.novig) is not bool or type(settings.novig_alerts) is not bool:
+        raise ValueError('live.novig and live.novig_alerts must be true or false')
+    if settings.novig_alerts and not settings.novig:
+        raise ValueError('live.novig_alerts requires live.novig = true')
     if (not 30 <= settings.discovery_seconds <= 300 or not 1 <= settings.horizon_hours <= 168
             or type(settings.max_games) is not int or not 1 <= settings.max_games <= 25
-            or (source == 'live' and poll < 5)):
+            or (source in ('live', 'oddsapi', 'all') and poll < 5)):
         raise ValueError('Live tracking requires poll_seconds >= 5, discovery_seconds 30..300, '
                          'horizon_hours 1..168 and max_games 1..25')
     if (settings.alert_policy not in ('strict', 'conditional')
@@ -93,8 +107,9 @@ def load(path: str | Path) -> Config:
         if (parsed.scheme != "https" or not parsed.hostname or not parsed.path.strip("/")
                 or parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise ValueError("ntfy_url must be an HTTPS topic URL without credentials or query")
+    odds = load_odds(raw.get('oddsapi', {}), required=source in ('oddsapi', 'all'))
     return Config(path, role, source,
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement, auth_mode, settings)
+                  cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})))

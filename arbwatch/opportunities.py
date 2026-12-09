@@ -74,6 +74,19 @@ def caps(book, maximum):
     return result
 
 
+def fills_needed(book, quantity):
+    """Upper bound on separate fills: every resting order on each level touched."""
+    if book.order_counts is None:
+        return None
+    total, filled = 0, 0
+    for level, orders in zip(book.levels, book.order_counts):
+        if filled >= quantity:
+            break
+        total += orders
+        filled += level.quantity
+    return total
+
+
 def size(match, yes, no, coefficients, evidence, limits):
     yc, nc = caps(yes, limits.max_contracts), caps(no, limits.max_contracts)
     grid = price_grid(match.kalshi)
@@ -85,8 +98,10 @@ def size(match, yes, no, coefficients, evidence, limits):
                 raise ValueError('Order book violates the published price grid')
     best = None
     for q in range(1, min(len(yc), len(nc))):
-        yf = fee_ceiling(yes.venue, coefficients[yes.venue], yc[q], q, grid=grid, side='yes')
-        nf = fee_ceiling(no.venue, coefficients[no.venue], nc[q], q, grid=grid, side='no')
+        yf = fee_ceiling(yes.venue, coefficients[yes.venue], yc[q], q, grid=grid, side='yes',
+                         fills=fills_needed(yes, q))
+        nf = fee_ceiling(no.venue, coefficients[no.venue], nc[q], q, grid=grid, side='no',
+                         fills=fills_needed(no, q))
         ytime, ntime = evidence[yes.venue].snapshot_at, evidence[no.venue].snapshot_at
         candidate = Opportunity(match, yes, no, q, yc[q], nc[q], yf, nf, ytime, ntime,
                                 min(ytime, ntime) + limits.max_age_seconds)

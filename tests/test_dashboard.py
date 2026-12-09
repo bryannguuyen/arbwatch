@@ -173,3 +173,66 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM market_samples').fetchone()[0],1)
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM observations').fetchone()[0],0)
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM followups').fetchone()[0],0)
+
+
+class ArbBoardTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name)
+        (self.path / 'config.toml').write_text(
+            'source="oddsapi"\npoll_seconds=30\n[oddsapi]\napi_key="secretkey123"\n')
+        self.cfg = load(self.path / 'config.toml')
+        data = self.cfg.data_dir
+        data.mkdir(parents=True, exist_ok=True)
+        (data / 'oddsapi.json').write_text(json.dumps({'kind': 'ODDS_API_SCAN', 'state': 'ok',
+            'updated_at': time.time(), 'groups': [], 'budget': {'remaining': 480, 'used': 20}}))
+
+    def test_board_api_never_returns_key(self):
+        result = Application(self.cfg).odds()
+        self.assertNotIn('secretkey123', json.dumps(result))
+        self.assertTrue(result['settings']['key_configured'])
+        self.assertEqual(result['budget']['remaining'], 480)
+        self.assertEqual(result['report']['kind'], 'ODDS_API_SCAN')
+
+    def test_board_is_home_page_for_oddsapi(self):
+        server = make_server(self.cfg, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(2)))
+        def get(path):
+            with closing(http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as c:
+                c.request('GET', path); r = c.getresponse(); return r.status, r.read()
+        code, body = get('/')
+        self.assertEqual(code, 200); self.assertIn(b'board.js', body)
+        self.assertIn(b'Market overview', get('/classic')[1])
+        for asset in ('/board.js', '/board.css', '/tools.js'):
+            self.assertEqual(get(asset)[0], 200)
+        code, body = get('/api/odds')
+        self.assertEqual(code, 200); self.assertNotIn(b'secretkey123', body)
+
+    def test_scan_now_runs_one_manual_scan(self):
+        app = Application(self.cfg)
+        calls = []
+        class Fake:
+            def __init__(self, *a):
+                self.fresh, self.report = False, {}
+            def poll(self, manual=False):
+                calls.append(manual)
+                self.fresh = True
+                self.report = {'arbs_found': 1, 'markets_received': 4, 'errors': {}, 'budget': {'remaining': 470}}
+        result = app.scan_now(Fake)
+        self.assertEqual(calls, [True])
+        self.assertEqual(result, {'ok': True, 'arbs_found': 1, 'paper_trades': 0, 'markets': 4, 'alerts_sent': 0, 'errors': {}, 'credits_left': 470})
+        class Waiting(Fake):
+            def poll(self, manual=False):
+                self.report = {'waiting': 'daily_credit_cap'}
+        self.assertIn('cap', app.scan_now(Waiting)['reason'])
+
+    def test_scan_now_needs_csrf(self):
+        server = make_server(self.cfg, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(2)))
+        with closing(http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as c:
+            c.request('POST', '/api/scan', '{}', {'Content-Type': 'application/json'})
+            self.assertEqual(c.getresponse().status, 403)
+

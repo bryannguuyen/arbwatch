@@ -94,3 +94,14 @@ Next implementation step: confirm the intended US account products before
 credentials, add authenticated read-only streaming with replay/gap recovery,
 and review versioned NBA winner mappings and exact fees. Continue keeping
 unverified books excluded from candidate alerts.
+
+## Dashboard UI smoke test (optional, Playwright)
+
+```
+pip install playwright && python -m playwright install chromium
+python scripts/ui_smoke.py --out data/ui-smoke
+```
+
+Opens /board and /classic at desktop and phone widths on a throwaway config,
+saves screenshots to `data/ui-smoke/` and exits non-zero on any browser console
+error. It never presses Scan now, so it spends no Odds API credits.

@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>arbwatch · Arb board</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/board.css"><script src="/tools.js" defer></script><script src="/board.js" defer></script></head><body>
+<a class="skip" href="#list">Skip to opportunities</a>
+<div class="app">
+<aside class="side" aria-label="Sections">
+ <a class="brand" href="/"><img src="/icon.svg" width="26" height="26" alt=""><span>arbwatch</span></a>
+ <nav>
+  <button class="nav on" data-view="arbs"><span class="ico">◆</span>Arbitrage<b id="n-arbs">0</b></button>
+  <button class="nav" data-view="ev"><span class="ico">＋</span>+EV bets<b id="n-ev">0</b></button>
+  <button class="nav" data-view="panel"><span class="ico">★</span>+EV panel<b id="n-panel">0</b></button>
+  <button class="nav" data-view="fantasy"><span class="ico">✓</span>Fantasy props<b id="n-fantasy">0</b></button>
+  <button class="nav" data-view="optimizer"><span class="ico">⚙</span>Optimizer</button>
+  <button class="nav" data-view="maker"><span class="ico">◧</span>Kalshi maker arbs<b id="n-maker">0</b></button>
+  <button class="nav" data-view="mid"><span class="ico">⇔</span>Middles<b id="n-mid">0</b></button>
+  <button class="nav" data-view="mom"><span class="ico">↗</span>Steam chaser<b id="n-mom">0</b></button>
+  <button class="nav" data-view="disc"><span class="ico">≠</span>Prop discrepancies<b id="n-disc">0</b></button>
+  <button class="nav" data-view="whale"><span class="ico">🐋</span>Whale watch<b id="n-whale"></b></button>
+  <button class="nav" data-view="near"><span class="ico">◇</span>Low hold<b id="n-near">0</b></button>
+  <button class="nav" data-view="all"><span class="ico">▤</span>All markets<b id="n-all">0</b></button>
+  <button class="nav" data-view="screen"><span class="ico">▦</span>Odds screen</button>
+  <button class="nav" data-view="predicts"><span class="ico">?</span>FD/DK Predicts check</button>
+  <button class="nav" data-view="promo"><span class="ico">%</span>Promo converter</button>
+  <button class="nav" data-view="calc"><span class="ico">=</span>Calculators</button>
+  <button class="nav" data-view="paper"><span class="ico">◎</span>Paper trading<b id="n-paper"></b></button>
+  <button class="nav" data-view="bets"><span class="ico">$</span>Bets &amp; bankroll</button>
+  <button class="nav" data-view="status"><span class="ico">◔</span>Credits &amp; scans</button>
+ </nav>
+ <div class="credits" id="side-credits"></div>
+ <div class="side-foot">
+  <a href="/classic">Classic Kalshi × Polymarket view</a>
+  <p>Paper only. arbwatch never places bets.</p>
+ </div>
+</aside>
+<div class="main">
+ <header class="top">
+  <div class="title-row">
+   <button class="menu" id="menu" aria-label="Show sections">☰</button>
+   <h1 id="title">Arbitrage</h1>
+   <div class="tabs" role="tablist" aria-label="Game timing">
+    <button role="tab" class="tab on" data-when="pre" aria-selected="true">Pre-game <b id="n-pre">0</b></button>
+    <button role="tab" class="tab" data-when="live" aria-selected="false">In-play <b id="n-live">0</b></button>
+   </div>
+  </div>
+  <div class="tools">
+   <label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="Search team or sport" autocomplete="off"></label>
+   <label class="stake" title="Total amount to split across the legs">Stake $<input id="stake" type="number" min="1" max="100000" step="1" inputmode="decimal"></label>
+   <select id="fmt" aria-label="Odds format"><option value="us">American</option><option value="dec">Decimal</option><option value="cents">Cents</option></select>
+   <button class="icon-btn" id="refresh" aria-label="Reload the page data" title="Reload the page data">↻</button>
+   <button class="scan-btn" id="scan" title="Ask The Odds API for fresh prices now">Scan now</button>
+  </div>
+ </header>
+ <div class="scanbar" id="scanbar" role="status"></div>
+ <div class="toast hidden" id="toast" role="status"></div>
+ <div class="body">
+  <section id="list" class="list" tabindex="-1" aria-live="polite"><div class="empty"><p>Loading the latest scan…</p></div></section>
+  <aside id="detail" class="detail" aria-label="Selected market"></aside>
+ </div>
+</div>
+</div>
+</body></html>

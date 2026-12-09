@@ -1,0 +1,355 @@
+[
+ {
+  "id": "nba1",
+  "sport_key": "basketball_nba",
+  "sport_title": "NBA",
+  "commence_time": "2026-12-10T00:30:00Z",
+  "home_team": "Boston Celtics",
+  "away_team": "Los Angeles Lakers",
+  "bookmakers": [
+   {
+    "key": "kalshi",
+    "title": "kalshi",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 2.4,
+        "bet_limit": 500,
+        "link": "https://kalshi.com/markets/kxnbagame/lal-bos"
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.66
+       }
+      ]
+     },
+     {
+      "key": "spreads",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 1.95,
+        "point": 4.5
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.87,
+        "point": -4.5
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "novig",
+    "title": "novig",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 2.1
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.85,
+        "bet_limit": 30,
+        "link": "https://evil.example.com/steal"
+       }
+      ]
+     },
+     {
+      "key": "spreads",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 1.9,
+        "point": 4.5
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.92,
+        "point": -4.5
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "polymarket_us",
+    "title": "polymarket_us",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 2.2
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.72
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "fanduel",
+    "title": "fanduel",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 2.15
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.74
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "draftkings",
+    "title": "draftkings",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 2.1
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 1.76
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "betmgm",
+    "title": "betmgm",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Los Angeles Lakers",
+        "price": 9.0
+       },
+       {
+        "name": "Boston Celtics",
+        "price": 9.0
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "epl1",
+  "sport_key": "soccer_epl",
+  "sport_title": "EPL",
+  "commence_time": "2026-12-10T00:30:00Z",
+  "home_team": "Arsenal",
+  "away_team": "Chelsea",
+  "bookmakers": [
+   {
+    "key": "kalshi",
+    "title": "kalshi",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Arsenal",
+        "price": 2.5
+       },
+       {
+        "name": "Chelsea",
+        "price": 3.4
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "prophetx",
+    "title": "prophetx",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Arsenal",
+        "price": 2.6
+       },
+       {
+        "name": "Chelsea",
+        "price": 3.5
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "nfl1",
+  "sport_key": "americanfootball_nfl",
+  "sport_title": "NFL",
+  "commence_time": "2026-12-10T00:30:00Z",
+  "home_team": "Kansas City Chiefs",
+  "away_team": "Buffalo Bills",
+  "bookmakers": [
+   {
+    "key": "fanduel",
+    "title": "fanduel",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Kansas City Chiefs",
+        "price": 2.2
+       },
+       {
+        "name": "Buffalo Bills",
+        "price": 2.2
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "draftkings",
+    "title": "draftkings",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Kansas City Chiefs",
+        "price": 2.1
+       },
+       {
+        "name": "Buffalo Bills",
+        "price": 2.3
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "kalshi",
+    "title": "kalshi",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "h2h",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Kansas City Chiefs",
+        "price": 1.9
+       },
+       {
+        "name": "Buffalo Bills",
+        "price": 1.9
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "nhl1",
+  "sport_key": "icehockey_nhl",
+  "sport_title": "NHL",
+  "commence_time": "2026-12-10T00:30:00Z",
+  "home_team": "Toronto Maple Leafs",
+  "away_team": "Montreal Canadiens",
+  "bookmakers": [
+   {
+    "key": "kalshi",
+    "title": "kalshi",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "totals",
+      "last_update": "2026-12-09T17:50:00Z",
+      "outcomes": [
+       {
+        "name": "Over",
+        "price": 2.3,
+        "point": 6.5
+       },
+       {
+        "name": "Under",
+        "price": 1.6,
+        "point": 6.5
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "prophetx",
+    "title": "prophetx",
+    "last_update": "2026-12-09T18:00:00Z",
+    "markets": [
+     {
+      "key": "totals",
+      "last_update": "2026-12-09T18:00:00Z",
+      "outcomes": [
+       {
+        "name": "Over",
+        "price": 1.7,
+        "point": 6.5
+       },
+       {
+        "name": "Under",
+        "price": 2.2,
+        "point": 6.5
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+]

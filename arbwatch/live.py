@@ -1,4 +1,4 @@
-"""Continuous public NBA REST tracking. No credentials or order-write APIs.
+"""Continuous public NBA/NHL REST tracking. No credentials or order-write APIs.
 
 Catalog matches describe the same game, not equivalent settlement contracts.
 Returned Books retain the capture adapter's closed pure-arbitrage gates.
@@ -16,14 +16,17 @@ from urllib.parse import urlencode
 import urllib.error
 
 from .discovery import match_nba
+from .leagues import LEAGUES, NBA, by_series
 from .fees import estimated_fees, kalshi_coefficient, polymarket_coefficient
 from .freshness import assess
-from .marketdata import BASES, Response, get_public, normalize
+from . import novig
+from .marketdata import BASES, NOVIG_BASE, Response, get_public, normalize
 from .opportunities import opportunity_key, size
 from .rules import review
 from .runtime import write_status
 
 PM_EVENTS = 'https://gateway.polymarket.us/v2/leagues/nba/events'
+PM_LEAGUE_EVENTS = 'https://gateway.polymarket.us/v2/leagues/{}/events'
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError)
 
 
@@ -35,6 +38,9 @@ class LiveSettings:
     alert_policy: str = 'strict'
     fee_profile: str = 'unknown'
     min_seconds_to_start: float = 60
+    novig: bool = False  # Show Novig prices and comparisons.
+    novig_alerts: bool = False  # Also allow conditional Novig alerts.
+    leagues: tuple = ('nba', 'nhl', 'nfl')  # Leagues to match; max_games caps the total, soonest first.
 
 
 class PublicClient:
@@ -45,12 +51,18 @@ class PublicClient:
     """
     def __init__(self, stop):
         self.stop = stop
-        self.locks = {v: threading.Lock() for v in BASES}
-        self.next_at = {v: 0.0 for v in BASES}
-        self.blocked_until = {v: 0.0 for v in BASES}
+        venues = (*BASES, 'novig')
+        self.locks = {v: threading.Lock() for v in venues}
+        self.next_at = {v: 0.0 for v in venues}
+        self.blocked_until = {v: 0.0 for v in venues}
 
     def __call__(self, url):
-        venue = 'kalshi' if url.startswith(BASES['kalshi'] + '/') else 'polymarket_us'
+        if url.startswith(BASES['kalshi'] + '/'):
+            venue = 'kalshi'
+        elif url.startswith(NOVIG_BASE + '/'):
+            venue = 'novig'
+        else:
+            venue = 'polymarket_us'
         with self.locks[venue]:
             now = time.monotonic()
             if now < self.blocked_until[venue]:
@@ -123,6 +135,7 @@ class LiveTracker:
         self.confirmations = []
         self.invalidated_keys = set()
         self._previous_exchange_times = {}
+        self.novig_index, self.novig_status = {}, {}
 
     def discover(self):
         now = self.clock()
@@ -132,12 +145,53 @@ class LiveTracker:
         self.next_discovery = now + self.settings.discovery_seconds
         self.series = self.fee_changes = None
         self.fee_error = None
+        kalshi_n = events_n = 0
+        matches, stats, failures = [], {}, {}
+        for i, key in enumerate(self.settings.leagues):
+            league = LEAGUES[key]
+            try:
+                kalshi, events, polymarket = self.league_catalog(league)
+            except ERRORS:
+                if i == 0:
+                    raise  # The first league keeps the old all-or-nothing behavior.
+                failures[key] = 'catalog_unavailable'
+                continue
+            found, st = match_nba(kalshi, polymarket, self.clock(), self.settings.horizon_hours,
+                                  self.settings.max_games, league)
+            matches.extend(found)
+            kalshi_n, events_n = kalshi_n + len(kalshi), events_n + len(events)
+            for k2, v in st.items():
+                stats[k2] = stats.get(k2, 0) + v
+        matches.sort(key=lambda m: (m.start_at, m.key))
+        stats['games_over_limit'] = stats.get('games_over_limit', 0) + max(0, len(matches) - self.settings.max_games)
+        self.matches = matches[:self.settings.max_games]
+        current_ids = {m.polymarket['slug'] for m in self.matches}
+        self._previous_exchange_times = {key: value for key, value in self._previous_exchange_times.items()
+                                         if key in current_ids}
+        self.discovery_at = self.clock()
+        self.catalog_status = {'kalshi_markets': kalshi_n, 'polymarket_events': events_n, **stats}
+        if len(self.settings.leagues) > 1:
+            self.catalog_status['leagues'] = {lg: sum(m.league == lg for m in self.matches) for lg in self.settings.leagues}
+        if failures:
+            self.catalog_status['league_errors'] = failures
+        self.discover_novig()
+        try:
+            self.series = {lg: self.fetch(BASES['kalshi'] + '/series/' + LEAGUES[lg].kalshi_series).json()['series']
+                           for lg in sorted({m.league for m in self.matches} or {'nba'})}
+            self.fee_changes = pages(self.fetch, BASES['kalshi'] + '/events/fee_changes',
+                                     'event_fee_changes', cursor=True, size=1000)
+        except ERRORS as exc:
+            self.series = self.fee_changes = None
+            self.fee_error = type(exc).__name__
+
+    def league_catalog(self, league):
+        """Kalshi game markets and Polymarket US pregame markets for one league."""
         with ThreadPoolExecutor(max_workers=2) as pool:
             k = pool.submit(pages, self.fetch, BASES['kalshi'] +
-                            '/markets?series_ticker=KXNBAGAME&status=open',
+                            f'/markets?series_ticker={league.kalshi_series}&status=open',
                             'markets', cursor=True, size=200)
-            p = pool.submit(pages, self.fetch, PM_EVENTS + '?type=sport',
-                            'events', cursor=False, size=50)
+            p = pool.submit(pages, self.fetch, (PM_EVENTS if league is NBA else PM_LEAGUE_EVENTS.format(league.key))
+                            + '?type=sport', 'events', cursor=False, size=50)
             kalshi, events = k.result(), p.result()
         polymarket = []
         for e in events:
@@ -149,20 +203,158 @@ class LiveTracker:
             if not isinstance(markets, list):
                 raise ValueError('Missing event markets')
             polymarket.extend(markets)
-        self.matches, stats = match_nba(kalshi, polymarket, self.clock(),
-                                       self.settings.horizon_hours, self.settings.max_games)
-        current_ids = {m.polymarket['slug'] for m in self.matches}
-        self._previous_exchange_times = {key: value for key, value in self._previous_exchange_times.items()
-                                         if key in current_ids}
-        self.discovery_at = self.clock()
-        self.catalog_status = {'kalshi_markets': len(kalshi), 'polymarket_events': len(events), **stats}
+        return kalshi, events, polymarket
+
+    def series_for(self, match, series=None):
+        """Kalshi fee series for this match's league (accepts the old single-series form)."""
+        series = self.series if series is None else series
+        if isinstance(series, dict) and match.league in series and isinstance(series[match.league], dict):
+            return series[match.league]
+        return series
+
+    def discover_novig(self):
+        # Failure here never blocks or alters the Kalshi/Polymarket pipeline.
+        self.novig_index, self.novig_status = {}, {}
+        if not self.settings.novig:
+            return
+        for key in self.settings.leagues:
+            league = LEAGUES[key]
+            try:
+                events = novig.catalog(self.fetch, '/catalog/events', league=league.novig_league)
+                markets = novig.catalog(self.fetch, '/catalog/markets', league=league.novig_league)
+                index, status = novig.index_nba(markets, events, league)
+            except ERRORS as exc:
+                if league is NBA:
+                    self.novig_index, self.novig_status = {}, {'novig_discovery_error': type(exc).__name__}
+                    return
+                self.novig_status[f'novig_{key}_error'] = type(exc).__name__
+                continue
+            self.novig_index.update(index)
+            for k2, v in status.items():
+                self.novig_status[k2] = self.novig_status.get(k2, 0) + v
+
+    def read_novig(self, match):
+        game = novig.find(self.novig_index, match)
+        if game is None:
+            return None
+        response = self.fetch(NOVIG_BASE + '/catalog/markets/' + game['market']['marketId'] + '/book')
+        # No exchange timestamp: request start is provenance only (healthy=False).
+        books = novig.normalize(game, response.json(), match.long_team, match.short_team,
+                                response.requested_at)
+        return game, books, response
+
+    def novig_watch(self, match, legs, result, error, now, main_blockers=(), fee_inputs=None):
+        """Novig comparisons, plus conditional opportunities when explicitly enabled.
+
+        Returns (report section, opportunities). Novig pairs inherit EVERY
+        blocker of the Kalshi/Polymarket game, then add Novig's own checks.
+        """
+        if error:
+            return {'error': error, 'alert_eligible': False}, []
+        if result is None:
+            return {'matched': False, 'alert_eligible': False}, []
+        game, books, response = result
+        market = game['market']
+        proof = assess(response, now, self.limits.max_age_seconds)
+        blockers = []
+        if not self.settings.novig_alerts:
+            blockers.append('novig_alerts_disabled')
+        blockers.extend('main_' + b for b in main_blockers)
+        blockers.extend('novig_' + b for b in proof.blockers)
+        if market.get('voids') not in novig.REVIEWED_VOIDS:
+            blockers.append('novig_settlement_unreviewed')
+        blockers.extend(LEAGUES[match.league].novig_blockers)
+        if not all(b.tradable for b in books):
+            blockers.append('novig_not_tradable')
+        if not any(b.levels for b in books):
+            blockers.append('novig_empty_depth')
         try:
-            self.series = self.fetch(BASES['kalshi'] + '/series/KXNBAGAME').json()['series']
-            self.fee_changes = pages(self.fetch, BASES['kalshi'] + '/events/fee_changes',
-                                     'event_fee_changes', cursor=True, size=1000)
-        except ERRORS as exc:
-            self.series = self.fee_changes = None
-            self.fee_error = type(exc).__name__
+            coefs = {'novig': novig.coefficient(market)}
+        except ERRORS:
+            coefs = {}
+            blockers.append('novig_fee_unknown')
+        try:
+            series, changes = fee_inputs if fee_inputs is not None else (self.series_for(match), self.fee_changes)
+            if series is None or changes is None:
+                raise ValueError('Fee metadata unavailable')
+            coefs['kalshi'] = kalshi_coefficient(series, changes, match.kalshi['event_ticker'], now)
+            coefs['polymarket_us'] = polymarket_coefficient(match.polymarket)
+        except ERRORS:
+            blockers.append('fee_schedule_unknown')
+        alert_match = replace(match, rules_fingerprint=novig.fingerprint(match.rules_fingerprint, market))
+        yes, no = books
+        comparisons, opportunities, possible = [], [], set()
+        skewed, checked_pairs = 0, 0
+        for venue, leg in legs.items():
+            if not leg:
+                continue
+            other_books, other_response = leg
+            other_yes, other_no = other_books
+            other_source = other_books[0].observed_at if venue == 'polymarket_us' else None
+            other_proof = assess(other_response, now, self.limits.max_age_seconds, source_at=other_source)
+            pair_blockers = []
+            if (proof.snapshot_at is None or other_proof.snapshot_at is None
+                    or abs(proof.snapshot_at - other_proof.snapshot_at) > self.limits.max_skew_seconds):
+                pair_blockers.append('novig_snapshot_time_skew')
+            checked_pairs += 1
+            skewed += bool(pair_blockers)
+            evidence = {'novig': proof, venue: other_proof}
+            for a, b in ((yes, other_no), (other_yes, no)):
+                c = self.compare(a, b, coefs if {a.venue, b.venue} <= set(coefs) else {})
+                if c:
+                    c['fee_basis'] = 'Novig: published per-market formula, unrounded estimate'
+                    c['alert_blockers'] = sorted(set(blockers + pair_blockers))
+                    comparisons.append(c)
+                if blockers or pair_blockers:
+                    continue
+                # Only a pair that passed every check proves a disappearance.
+                possible.add(opportunity_key(alert_match, a, b))
+                try:
+                    o = size(alert_match, a, b, coefs, evidence, self.limits)
+                except ERRORS:
+                    if c:
+                        c['alert_blockers'] = ['fee_ceiling_or_price_grid_unverified']
+                    continue
+                if o is not None:
+                    opportunities.append(o)
+        if not blockers:
+            # As in evaluate(): a clean read proves its own disappearance.
+            self.invalidated_keys.update(possible - {o.key for o in opportunities})
+        if checked_pairs and skewed == checked_pairs:
+            # No pair can alert, so the section must not report "ALERTS ON".
+            blockers.append('novig_snapshot_time_skew')
+        section = {
+            'matched': True, 'market_id': market['marketId'], 'voids': market.get('voids'),
+            'requested_at': response.requested_at, 'received_at': response.received_at,
+            'freshness': asdict(proof),
+            'fee_coefficient': str(coefs['novig']) if 'novig' in coefs else None,
+            'asks': {b.outcome: {'price': str(b.levels[0].price) if b.levels else None,
+                                 'quantity': b.levels[0].quantity if b.levels else 0,
+                                 'url': b.market_url} for b in books},
+            'comparisons': comparisons, 'alert_blockers': sorted(set(blockers)),
+            'alert_eligible': not blockers,
+            'conditional_opportunities': [o.payload() for o in opportunities],
+            'settlement_warning': 'Novig voids at fair market value (FMV); a void can settle differently from Kalshi/Polymarket',
+        }
+        return section, opportunities
+
+    def reread_novig(self, match, market_id):
+        """Fresh Novig metadata and book for a second check, by the proposal's market id."""
+        meta = self.fetch(NOVIG_BASE + '/catalog/markets/' + market_id)
+        if not assess(meta, self.clock(), 60).usable:
+            raise ValueError('Novig metadata freshness unavailable')
+        market = meta.json()
+        event_response = self.fetch(NOVIG_BASE + '/catalog/events/' + str(market.get('eventId')))
+        if not assess(event_response, self.clock(), 60).usable:
+            raise ValueError('Novig event freshness unavailable')
+        index, _ = novig.index_nba([market], [event_response.json()], LEAGUES[match.league])
+        game = novig.find(index, match)
+        if game is None or game['market']['marketId'] != market_id:
+            raise ValueError('Novig market identity changed')
+        response = self.fetch(NOVIG_BASE + '/catalog/markets/' + market_id + '/book')
+        books = novig.normalize(game, response.json(), match.long_team, match.short_team,
+                                response.requested_at)
+        return game, books, response
 
     def read_market(self, venue, market):
         market_id = market['ticker'] if venue == 'kalshi' else market['slug']
@@ -204,6 +396,11 @@ class LiveTracker:
                     market = match.kalshi if venue == 'kalshi' else match.polymarket
                     if not self.stop.is_set():
                         pending[(match.key, venue)] = pool.submit(self.read_market, venue, market)
+            novig_pending = {}
+            if self.settings.novig and self.novig_index:
+                for match in selected:
+                    if not self.stop.is_set():
+                        novig_pending[match.key] = pool.submit(self.read_novig, match)
             by_future = {future: key for key, future in pending.items()}
             for future in as_completed(by_future):
                 key = by_future[future]
@@ -221,6 +418,12 @@ class LiveTracker:
                     game, proposals = self.evaluate(matches_by_key[game_key], legs, self.clock())
                     games_by_key[game_key] = game
                     self.proposals.extend(proposals)
+        novig_results = {}
+        for key, future in novig_pending.items():
+            try:
+                novig_results[key] = (future.result(), None)
+            except ERRORS as exc:
+                novig_results[key] = (None, type(exc).__name__)
         now = self.clock()
         books, games = [], []
         for match in selected:
@@ -233,6 +436,12 @@ class LiveTracker:
                 games.append(games_by_key[match.key])
             else:
                 games.append(self.evaluate(match, legs, now)[0])
+            if self.settings.novig:
+                result, err = novig_results.get(match.key, (None, None))
+                section, found = self.novig_watch(match, legs, result, err, now,
+                                                  games[-1]['alert_blockers'])
+                games[-1]['novig'] = section
+                self.proposals.extend(found)
         blockers = Counter(b for g in games for b in g['alert_blockers'])
         state = 'degraded' if feed_errors else ('ok' if selected else 'idle')
         self.report = {
@@ -259,8 +468,9 @@ class LiveTracker:
         return {
             'schema_version': 1, 'kind': 'LIVE_REST_RESEARCH', 'state': state,
             'updated_at': now, 'source': 'live', 'transport': 'public_rest',
-            'scope': 'NBA pregame full-game winners', 'discovery_at': self.discovery_at,
-            'catalog': self.catalog_status, 'matched_games': 0, 'markets_received': 0,
+            'scope': ' and '.join(LEAGUES[k].name for k in self.settings.leagues) + ' pregame full-game winners', 'discovery_at': self.discovery_at,
+            'catalog': {**self.catalog_status, **self.novig_status},
+            'novig_watch': self.settings.novig, 'matched_games': 0, 'markets_received': 0,
             'games': [], 'alert_blockers': {blocker: 1} if blocker else {},
             'arbitrage_alerts_eligible': False, 'live_execution': False,
             'alert_policy': self.settings.alert_policy, 'fee_profile': self.settings.fee_profile,
@@ -308,7 +518,7 @@ class LiveTracker:
             }
         coefficients = {}
         try:
-            series, changes = fee_inputs if fee_inputs is not None else (self.series, self.fee_changes)
+            series, changes = fee_inputs if fee_inputs is not None else (self.series_for(match), self.fee_changes)
             if series is None or changes is None:
                 raise ValueError('Fee metadata unavailable')
             coefficients['kalshi'] = kalshi_coefficient(
@@ -346,7 +556,7 @@ class LiveTracker:
             'key': match.key, 'title': match.title, 'start_at': match.start_at,
             'evaluated_at': now,
             'yes_team': match.long_team, 'no_team': match.short_team,
-            'rules_fingerprint': match.rules_fingerprint, 'match_version': 'nba_identity_v1',
+            'rules_fingerprint': match.rules_fingerprint, 'match_version': 'nba_identity_v1' if match.league == 'nba' else f'{match.league}_identity_v1',
             'quotes': quotes, 'fee_coefficients': {v: str(c) for v, c in coefficients.items()},
             'comparisons': comparisons, 'alert_blockers': sorted(set(blockers)),
             'alert_eligible': not blockers, 'preliminary_opportunities': len(opportunities),
@@ -366,7 +576,8 @@ class LiveTracker:
             if proposal.match.key in seen or len(seen) >= 5 or self.stop.is_set():
                 continue
             seen.add(proposal.match.key)
-            match = proposal.match
+            # Novig proposals carry a pair fingerprint; recheck against the base match.
+            match = next((m for m in self.matches if m.key == proposal.match.key), proposal.match)
             record = {'game': match.key, 'checked_at': self.clock(), 'result': 'rejected'}
             try:
                 with ThreadPoolExecutor(max_workers=2) as pool:
@@ -377,13 +588,13 @@ class LiveTracker:
                     if not assess(response, self.clock(), 60).usable:
                         raise ValueError('Metadata freshness unavailable')
                 matches, _ = match_nba([km.json()['market']], [pm.json()['market']], self.clock(),
-                                       self.settings.horizon_hours, 1)
+                                       self.settings.horizon_hours, 1, LEAGUES[match.league])
                 if (len(matches) != 1 or matches[0].key != match.key
                         or matches[0].long_team != match.long_team
                         or matches[0].rules_fingerprint != match.rules_fingerprint):
                     raise ValueError('Market identity or rules changed')
                 current = matches[0]
-                series_response = self.fetch(BASES['kalshi'] + '/series/KXNBAGAME')
+                series_response = self.fetch(BASES['kalshi'] + '/series/' + LEAGUES[match.league].kalshi_series)
                 if not assess(series_response, self.clock(), 60).usable:
                     raise ValueError('Fee schedule freshness unavailable')
                 # Event-specific current overrides, including pending changes.
@@ -407,6 +618,23 @@ class LiveTracker:
                 # Only directions observed as profitable in the first pass.
                 proposed_directions = {(p.yes.venue, p.no.venue) for p in self.proposals if p.match.key == match.key}
                 candidates = [c for c in candidates if (c.yes.venue, c.no.venue) in proposed_directions]
+                novig_proposals = [p for p in self.proposals if p.match.key == match.key
+                                   and 'novig' in (p.yes.venue, p.no.venue)]
+                if novig_proposals:
+                    market_id = next(b.market_id for b in (novig_proposals[0].yes, novig_proposals[0].no)
+                                     if b.venue == 'novig')
+                    try:
+                        fresh = self.reread_novig(current, market_id)
+                        checked = self.clock()
+                        section, found = self.novig_watch(
+                            current, legs, fresh, None, checked, game['alert_blockers'],
+                            (series_response.json()['series'], changes))
+                        record['novig_blockers'] = section.get('alert_blockers')
+                        # Same pair, same market and same Novig settlement terms only.
+                        keys = {p.key for p in novig_proposals}
+                        candidates.extend(c for c in found if c.key in keys)
+                    except ERRORS as exc:
+                        record['novig_error'] = type(exc).__name__
                 record['result'] = 'confirmed' if candidates else 'faded_or_blocked'
                 record['fresh_opportunities'] = len(candidates)
                 write_status(self.data_dir / 'live-confirmation.json', {
@@ -435,8 +663,10 @@ class LiveTracker:
         yc, nc = yes.costs(self.limits.max_contracts), no.costs(self.limits.max_contracts)
         if len(yc) < 2 or len(nc) < 2:
             return None
-        fees = (estimated_fees(yes, coefficients[yes.venue], self.limits.max_contracts),
-                estimated_fees(no, coefficients[no.venue], self.limits.max_contracts)) if coefficients else None
+        def curve(book):
+            fn = novig.estimated_fees if book.venue == 'novig' else estimated_fees
+            return fn(book, coefficients[book.venue], self.limits.max_contracts)
+        fees = (curve(yes), curve(no)) if coefficients else None
         best = None
         for q in range(1, min(len(yc), len(nc))):
             gross = Decimal(q) - yc[q] - nc[q]

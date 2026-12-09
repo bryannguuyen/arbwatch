@@ -31,7 +31,112 @@ def link_headers(payload: dict) -> tuple[dict, list[str]]:
     return headers, links
 
 
+def odds_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    lines = [f"ARB | {payload['title']} | {payload['label']} | starts {start}"]
+    actions, links = [], []
+    for leg in payload['legs']:
+        venue = NAMES.get(leg['venue'], leg['venue'])
+        lines.append(f"Bet ${money(leg['stake']):.2f} on {leg['outcome']} at {venue} "
+                     f"(odds {money(leg['odds']):.3f}, pays ${money(leg['payout']):.2f})")
+        url = safe_link(leg['venue'], leg.get('url'))
+        if url and len(actions) < 3:  # ntfy shows at most 3 buttons.
+            actions.append({'action': 'view', 'label': f"Open {venue}", 'url': url, 'clear': False})
+            links.append(f"{venue}: {url}")
+    lines.append(f"Total ${money(payload['total_cost']):.2f} -> pays at least ${money(payload['min_payout']):.2f} "
+                 f"(profit ${money(payload['conditional_profit']):.2f}, {money(payload['roi']) * 100:.2f}%)")
+    if payload.get('capped_by'):
+        venue = NAMES.get(payload['capped_by'], payload['capped_by'])
+        lines.append(f"Stake capped by {venue}'s ${money(payload['cap_limit']):.2f} limit "
+                     "(stakes above already fit it).")
+    lines.append(f"Fees included as conservative estimates. Prices from The Odds API, up to "
+                 f"{payload['max_age_seconds']:g}s old: recheck every leg in the app first. "
+                 "Rules/voids can differ between venues. No orders placed.")
+    headers = {'Title': 'Arbwatch ARB (paper)', 'Priority': 'high'}
+    if actions:
+        headers['Click'] = actions[0]['url']
+        headers['Actions'] = json.dumps(actions, ensure_ascii=True)
+    return '\n'.join(lines + links), headers
+
+
+def ev_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    venue = NAMES.get(payload['venue'], payload['venue'])
+    ev = money(payload['ev'])
+    lines = [f"+EV {ev * 100:.1f}% | {payload['title']} | {payload['label']} | starts {start}",
+             f"Bet ${money(payload['stake']):.2f} on {payload['outcome']} at {venue} "
+             f"(odds {money(payload['odds']):.3f}; fair {money(payload['fair_odds']):.3f} from "
+             f"{payload['books']} reference book{'s' if payload['books'] != 1 else ''})",
+             f"Expected profit ${money(payload['expected_profit']):.2f} on average, after fees. "
+             "This is NOT an arb: any single bet can lose.",
+             f"Prices up to {payload['max_age_seconds']:g}s old: recheck in the app first. No orders placed."]
+    headers = {'Title': f'Arbwatch +EV {ev * 100:.1f}% (paper)', 'Priority': 'default'}
+    url = safe_link(payload['venue'], payload.get('url'))
+    if url:
+        headers['Click'] = url
+        headers['Actions'] = json.dumps([{'action': 'view', 'label': f'Open {venue}', 'url': url,
+                                          'clear': False}], ensure_ascii=True)
+        lines.append(f'{venue}: {url}')
+    return '\n'.join(lines), headers
+
+
+def momentum_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    venue = NAMES.get(payload['venue'], payload['venue'])
+    move, ev = money(payload['move']), money(payload['ev'])
+    lines = [f"Momentum | {payload['title']} | {payload['label']} | starts {start}",
+             f"FanDuel/DraftKings moved {move * 100:.1f} pts toward {payload['outcome']} "
+             f"({money(payload['fair_before']) * 100:.1f}% -> {money(payload['fair_now']) * 100:.1f}%), "
+             f"but {venue} still shows {money(payload['odds']):.3f}",
+             f"Bet ${money(payload['stake']):.2f} on {payload['outcome']} at {venue}: "
+             f"+{ev * 100:.1f}% expected after fees. NOT an arb: any single bet can lose.",
+             f"Prices up to {payload['max_age_seconds']:g}s old: recheck in the app first. No orders placed."]
+    headers = {'Title': f'Arbwatch momentum +{ev * 100:.1f}% (paper)', 'Priority': 'default'}
+    url = safe_link(payload['venue'], payload.get('url'))
+    if url:
+        headers['Click'] = url
+        headers['Actions'] = json.dumps([{'action': 'view', 'label': f'Open {venue}', 'url': url,
+                                          'clear': False}], ensure_ascii=True)
+        lines.append(f'{venue}: {url}')
+    return '\n'.join(lines), headers
+
+
+def middle_message(payload: dict) -> tuple[str, dict]:
+    from .oddsapi import VENUE_NAMES as NAMES, safe_link
+    start = datetime.fromtimestamp(payload['commence_at'], timezone.utc).strftime('%b %d %H:%M UTC')
+    miss, hit = money(payload['miss']), money(payload['hit'])
+    lines = [f"Middle {payload['gap']} pts | {payload['title']} | {payload['label']} | starts {start}"]
+    actions = []
+    for leg in payload['legs']:
+        venue = NAMES.get(leg['venue'], leg['venue'])
+        lines.append(f"Bet ${money(leg['stake']):.2f} on {leg['outcome']} at {venue} (odds {money(leg['odds']):.3f})")
+        url = safe_link(leg['venue'], leg.get('url'))
+        if url:
+            actions.append({'action': 'view', 'label': f'Open {venue}', 'url': url, 'clear': False})
+    lines.append(f"Both win if the {payload['window']}: {'+' if hit >= 0 else '-'}${abs(hit):.2f}. "
+                 f"Otherwise {'+' if miss >= 0 else '-'}${abs(miss):.2f}.")
+    if payload.get('push_possible'):
+        lines.append('A whole-number line can push (refund) instead.')
+    lines.append(f"Prices up to {payload['max_age_seconds']:g}s old: recheck both apps first. No orders placed.")
+    headers = {'Title': f"Arbwatch middle {payload['gap']} pts (paper)", 'Priority': 'default'}
+    if actions:
+        headers['Click'] = actions[0]['url']
+        headers['Actions'] = json.dumps(actions[:2], ensure_ascii=True)
+    return '\n'.join(lines), headers
+
+
 def message(payload: dict) -> tuple[str, dict]:
+    if payload.get('kind') == 'ODDS_MIDDLE':
+        return middle_message(payload)
+    if payload.get('kind') == 'ODDS_MOMENTUM':
+        return momentum_message(payload)
+    if payload.get('kind') == 'ODDS_ARB':
+        return odds_message(payload)
+    if payload.get('kind') == 'ODDS_EV':
+        return ev_message(payload)
     headers, links = link_headers(payload)
     if payload.get('kind') == 'CONDITIONAL_OPPORTUNITY':
         if payload.get('rechecked_at') is None:
@@ -98,9 +203,15 @@ def send(url: str, token_env: str, payload: dict, *, auth_mode='token'):
     publish(url, token_env, body, headers, auth_mode=auth_mode)
 
 
-def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_url=None, source='demo'):
+VENUE_NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig'}
+
+
+def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_url=None, source='demo',
+              yes_venue='kalshi', no_venue='polymarket_us'):
+    if yes_venue not in VENUE_NAMES or no_venue not in VENUE_NAMES or yes_venue == no_venue:
+        raise ValueError('Choose two different supported venues')
     headers, links = link_headers({
-        'yes_venue': 'kalshi', 'no_venue': 'polymarket_us',
+        'yes_venue': yes_venue, 'no_venue': no_venue,
         'yes_market_url': yes_url, 'no_market_url': no_url,
     })
     headers.update({'Title': 'Arbwatch delivery test', 'Priority': 'default'})
@@ -109,6 +220,7 @@ def send_test(url: str, token_env: str, *, auth_mode='token', yes_url=None, no_u
                    else 'The scanner reads supplied snapshots; this test is not a pick.')
     body = ('TEST ONLY: Arbwatch notifications are connected.\n'
             + description + '\n'
+            f'Example pair: YES on {VENUE_NAMES[yes_venue]}, NO on {VENUE_NAMES[no_venue]}.\n'
             'Any attached market links are navigation examples, not an arbitrage signal.\n'
             'No orders were submitted.')
     if links:

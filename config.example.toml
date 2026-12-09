@@ -1,18 +1,55 @@
 # Copy to config.toml. This release NEVER places real orders.
 mode = "paper"
 role = "primary" # On the second machine use "observer".
-source = "demo" # "live": public NBA tracking; "snapshot": supplied normalized books.
+source = "demo" # "all": both feeds below at once (recommended for phone alerts); "live": direct Kalshi/Polymarket US/Novig NBA books every few seconds; "oddsapi": every sport and ProphetX via The Odds API; "snapshot": supplied normalized books.
 snapshot_path = "data/books.json"
 data_dir = "data" # Resolved relative to this config; keep local to each machine.
 poll_seconds = 5 # Delay after each complete cycle; live mode requires at least 5.
 
 [live]
+leagues = ["nba", "nhl", "nfl"] # free direct feed (Kalshi, Polymarket US, Novig); max_games caps the total, soonest first
 discovery_seconds = 60
 horizon_hours = 48 # Pregame games starting within this window.
 max_games = 20 # Earliest games first; capped at 25 to bound network/storage use.
 alert_policy = "strict" # "conditional" accepts normal-settlement assumptions explicitly.
 fee_profile = "unknown" # "standard_direct" only for official apps with standard direct-account fees.
 min_seconds_to_start = 60
+novig = false # true: also show Novig prices (public data, no key).
+novig_alerts = false # true: Novig pairs can alert too (needs novig = true; alerts also need "conditional" + "standard_direct").
+
+[oddsapi] # Used when source = "oddsapi" or "all". Free key: https://the-odds-api.com
+api_key = "" # Paste your key here. config.toml is never committed; the key is never logged.
+sports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl"] # 1 credit each per scan, skipped free when no games. ["upcoming"] = next 8 games in ANY sport for 1 credit.
+markets = ["h2h"] # Add "spreads" and/or "totals"; each one adds 1 credit per scan.
+bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California.
+signal_venues = ["fanduel", "draftkings"] # Shown for comparison only; never a bet leg.
+min_minutes_between_calls = 270 # Free plan is 500 credits/month: about 5 scans a day at 3 credits.
+max_credits_per_day = 16
+min_credits_left = 20 # Stop calling when the monthly balance gets this low.
+max_quote_age_seconds = 60 # Older prices never count toward an arb.
+include_live = false # true also checks games already in progress (riskier).
+alerts = false # true: send ntfy alerts for arbs that pass [risk] min_profit/min_roi.
+auto_scan = true # false: never scan on a timer; only the dashboard's Scan now button scans (and alerts).
+extra_markets = [] # Player props, game props, quarters/halves, alternate lines: "all", or keys like ["player_points", "alternate_spreads"].
+# Fetched one game at a time: 1 credit per game to list its markets, then 1 per market that at least
+# two bet venues offer (markets only one venue has can't arb, so they're skipped for free).
+max_events_per_scan = 10 # Earliest games first. Raise max_credits_per_day to match.
+ev_min = "0.02" # +EV bets: show exchange prices at least 2% better than the no-vig FanDuel/DraftKings fair price, after fees.
+ev_min_books = 1 # Reference books (FanDuel, DraftKings) that must price both sides. 2 = stricter.
+ev_alerts = false # true: phone alerts for +EV bets too (needs alerts = true). +EV is NOT risk-free.
+# ev_reference = ["novig", "fanduel", "draftkings"] # Who sets the +EV fair price (default: signal_venues). Low-vig exchanges like novig/prophetx can be sharp references; a venue is never checked against itself.
+momentum_min = "0.03" # Momentum: FanDuel/DraftKings fair chance moved 3+ points since your last scan while an app kept its old price.
+momentum_window_minutes = 30 # Only compare with a scan this recent. Press Scan now twice, a few minutes apart.
+momentum_alerts = false # true: phone alerts for momentum plays (needs alerts = true). NOT risk-free.
+middle_max_loss = "0.05" # Middles: show pairs whose usual result (one bet wins) costs at most 5% of the stake.
+middle_alerts = false # true: phone alerts for middles (needs alerts = true).
+# dfs_venues = ["prizepicks", "underdog", "pick6", "parlayplay"] # Pick'em apps for Fantasy props/Optimizer (never bet or alerted). Adding "dabble_us_dfs" needs a paid plan and makes 11 books, which doubles every odds call. Betr has no feed.
+# [oddsapi.max_stake] # Optional: your own per-venue stake ceiling in dollars (e.g. a ProphetX or
+# Novig account limit). Arbs shrink to fit and the alert says which limit capped them.
+# prophetx = "250"
+# novig = "500"
+# [oddsapi.fees] # Optional overrides. Defaults: kalshi 0.07, polymarket_us 0.095,
+# novig 0.03 pregame / 0.06 live (coefficient * P * (1-P)); prophetx 0.02 of winnings.
 
 [risk]
 max_contracts = 100
@@ -21,6 +58,18 @@ min_profit = "1.00"
 min_roi = "0.01" # 1% of all-in purchase cost
 max_age_seconds = 5
 max_skew_seconds = 2
+
+[paper] # Fake-money ledger: takes every arb found while `run` goes (and on Scan now). Never bets.
+enabled = true
+bankroll = "4000"
+venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # bankroll split evenly across these
+max_stake_pct = "0.05" # most of the bankroll put into one arb (both legs together)
+min_stake = "20"       # skip arbs smaller than this after sizing
+slippage = "0.005"     # share of each arb's stake lost to worse fills
+miss_rate = "0.15"     # share of arbs "missed" because the price moved first
+settle_hours = 3       # Odds API arbs settle this long after game start
+rebalance_days = 7     # even out paper cash across apps this often (0 = never)
+daily_summary_hour = 22 # local hour for a once-a-day phone summary while `run` goes (-1 = off)
 
 [notifications]
 ntfy_url = "" # HTTPS private-topic URL, e.g. https://ntfy.sh/YOUR_PRIVATE_TOPIC

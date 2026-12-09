@@ -46,6 +46,9 @@ class Book:
     tradable: bool = True
     healthy: bool = True
     market_url: str | None = None
+    # Resting orders behind each ask level, where a venue reports them. Used
+    # to bound per-fill fee rounding; None means the venue gives no count.
+    order_counts: tuple[int, ...] | None = None
 
     def __post_init__(self):
         market_url(self.venue, self.market_url)
@@ -62,6 +65,10 @@ class Book:
             not self.fee_per_contract.is_finite() or self.fee_per_contract < 0
         ):
             raise ValueError("Invalid fee")
+        if self.order_counts is not None and (
+                len(self.order_counts) != len(self.levels)
+                or any(type(n) is not int or n < 1 for n in self.order_counts)):
+            raise ValueError("order_counts must give a positive count per level")
         prices = [level.price for level in self.levels]
         if prices != sorted(set(prices)):
             raise ValueError("Ask levels must be unique and sorted cheapest first")

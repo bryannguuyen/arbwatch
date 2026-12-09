@@ -5,6 +5,9 @@ from pathlib import Path
 
 from .engine import Candidate
 
+# Odds API arb keys carry this prefix so the two feeds never retire each other's alerts.
+ODDS_KEY_PREFIX = 'odds:'
+
 
 class Store:
     def __init__(self, path: Path):
@@ -51,16 +54,21 @@ class Store:
             self.db.execute("DELETE FROM signals WHERE active=0 AND last_at < ?", (now - 86400,))
         return emitted
 
-    def deactivate_missing(self, active_keys):
+    def deactivate_missing(self, active_keys, scope=None):
+        """scope: None = every signal; 'odds' = only Odds API arbs; 'direct' = everything else.
+        With both feeds running, each one only retires its own alerts."""
         with self.db:
-            self._deactivate_missing(active_keys)
+            self._deactivate_missing(active_keys, scope)
 
     def deactivate_keys(self, keys):
         with self.db:
             self.db.executemany('UPDATE signals SET active=0 WHERE key=?', ((key,) for key in keys))
 
-    def _deactivate_missing(self, active_keys):
+    def _deactivate_missing(self, active_keys, scope=None):
         for key, in self.db.execute('SELECT key FROM signals WHERE active=1').fetchall():
+            is_odds = key.startswith(ODDS_KEY_PREFIX)
+            if (scope == 'odds' and not is_odds) or (scope == 'direct' and is_odds):
+                continue
             if key not in active_keys:
                 self.db.execute('UPDATE signals SET active=0 WHERE key=?', (key,))
 

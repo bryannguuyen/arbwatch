@@ -67,6 +67,12 @@ exits 0. A `--once` run exits and leaves status `stopped`.
 
 ## Live price tracking
 
+The free direct feed covers NBA, NHL and NFL full-game winners on Kalshi, Polymarket US and
+(with `novig = true`) Novig. Teams are matched by exact per-league code tables; unknown
+teams or rules text fail closed. `max_games` caps the total across leagues, soonest first.
+Rules templates were re-reviewed on Dec 8, 2026 (both venues changed their NBA wording;
+NHL and NFL added; NFL ties pay $0.50 per side on both Kalshi and Polymarket US, so their pairs still return $1. Novig NFL pairs stay watch-only until its tie rule is verified).
+
 Set these **top-level** values in your runtime config and restart the service:
 
 ```toml
@@ -75,6 +81,7 @@ source = "live"
 poll_seconds = 5
 
 [live]
+leagues = ["nba", "nhl", "nfl"]
 discovery_seconds = 60
 horizon_hours = 48
 max_games = 20
@@ -96,7 +103,155 @@ The latest report is `data/live.json`; bounded latest raw responses and metadata
 are in `data/live-raw.json`. Neither file is committed. See
 [live tracking details](docs/live-tracking.md) for scope and verification.
 
+## All sports via The Odds API (opt-in)
+
+`source = "oddsapi"` scans every sport through [The Odds API](https://the-odds-api.com)
+and finds arbs across any number of venues: 2-way and 3-way moneylines, spreads and
+totals. Bet legs are limited to Kalshi, Polymarket US, Novig and ProphetX. FanDuel and
+DraftKings odds are fetched as **signals only** and are never a bet leg. Still paper only:
+nothing is ever bet. It needs a key from the-odds-api.com (the free plan works).
+
+```toml
+source = "oddsapi"
+poll_seconds = 5
+
+[oddsapi]
+api_key = "YOUR_KEY" # Stays in config.toml, which is never committed.
+```
+
+Then `python -m arbwatch odds-sports` (free, checks the key) and
+`python -m arbwatch run --once`. `markets` shows the latest scan, closest-to-arb first.
+Alerts stay off until `alerts = true`. See [The Odds API feed](docs/oddsapi.md) for the
+credit budget, fee estimates and what can go wrong.
+
+## Both feeds at once: `source = "all"`
+
+`source = "all"` runs the two feeds in one tracker and sends phone alerts from both:
+
+- **Direct books** (every few seconds): Kalshi, Polymarket US and, with `novig = true`,
+  Novig NBA moneylines. These alert only with `alert_policy = "conditional"` and
+  `fee_profile = "standard_direct"`; Novig pairs also need `novig_alerts = true`.
+- **The Odds API** (spaced by your credit budget): every configured sport across Kalshi,
+  Polymarket US, Novig and ProphetX, with FanDuel/DraftKings as signals only. These alert
+  with `[oddsapi] alerts = true`.
+
+Game lines: `markets = ["h2h", "spreads", "totals"]`. Player props, game props, quarter/half
+lines and alternate lines: `extra_markets = "all"` (or a list of market keys). Those are fetched
+per game, and only markets at least two bet venues offer are paid for. Outcome sets that aren't
+complete (Over/Under, Yes/No, both teams, or both teams + Draw), like first-scorer lists, never
+count as arbs.
+
+**+EV bets.** The board's **+EV bets** list shows exchange prices that beat the no-vig fair
+price from FanDuel/DraftKings by `ev_min` (default 2%) after fees. It uses data the scan already
+pulls, so it costs no extra credits. +EV wins on average but any single bet can lose; it is not an
+arb. Phone alerts for it are off unless `ev_alerts = true`.
+`ev_reference` picks who sets the fair price. Add a low-vig exchange such as `"novig"` or
+`"prophetx"` to use it as a sharp line; each venue is then priced only against the others.
+
+**Momentum.** Each scan saves the FanDuel/DraftKings fair price and your apps' odds. On the next
+scan (within `momentum_window_minutes`), a market where the sharp books moved `momentum_min`
+(3 points) or more toward a side while one of your apps still shows its old price, and that old
+price is now +EV, shows up under **Momentum**. Free: it reuses the scan's data. Alerts need
+`momentum_alerts = true`.
+
+**+EV panel.** A player-props view: the best +EV props on the board, then a player card with
+every stat and line, the fair Over %, the best Over/Under on your apps and every book's prices.
+Filter by sport, Overs/Unders, long shots and "my books" (saved in the browser).
+
+**Middles.** Over at a lower line plus Under at a higher line (totals, spreads, player props and
+their alternates) on any of your apps. Usually one bet wins and you pay a little; if the result
+lands between the lines both win. `middle_max_loss` (5%) sets how costly a miss can be;
+`middle_alerts = true` sends them to your phone.
+
+**Fantasy props + Optimizer (pick'em).** PrizePicks, Underdog, DK Pick6 and ParlayPlay props come
+from The Odds API (`dfs_venues`; Dabble is paid-only and doubles credits, Betr has no feed). Each
+pick's hit chance is the no-vig FanDuel/DraftKings price on the same line; it is +EV when that beats
+the slip's break-even. The optimizer builds the best slip for every Power/Flex size. Payouts start
+from PrizePicks' standard table and can be edited per app on the page.
+
+**Odds screen, prop discrepancies, steam chaser.** The odds screen puts every app's price side
+by side. Prop discrepancies lists props where apps post different main lines. Steam chaser is the
+Momentum list under a new name.
+
+**Whale watch.** Big recent trades on Kalshi sports markets from Kalshi's public trade tape (no key,
+no Odds API credits). Press Refresh; the dashboard fetches the latest 1,000 trades.
+
+**FD/DK Predicts check.** FanDuel Predicts and DraftKings Predictions have no public price feed (and
+are not on The Odds API), so they can't be scanned. Find the market, type the price you see in
+their app, and the page applies their fee (FanDuel 2¢, DraftKings 1–2¢ per contract) and shows the
+edge and any arb against your other apps.
+
+**Low hold, promo converter, calculators.** Low hold (formerly Near misses) lists the cheapest
+two-sided markets. The promo converter turns a bonus bet on one app into cash by hedging on
+another. Calculators: no-vig fair odds, EV + Kelly stake, 2-way arb/hedge and an odds converter.
+
+**Bets & bankroll.** Log bets (or press *Log these bets* on a card), settle them, and record
+deposits and withdrawals per app. The page totals your bankroll, realized profit and ROI by
+type, with a progress bar toward a goal. It is self-reported and stays in your local database.
+
+Set `[oddsapi] auto_scan = false` to stop timed Odds API scans: credits are then only
+spent when you press **Scan now** on the dashboard, and that scan sends phone alerts for
+its arbs too (same dedup, so an unchanged arb doesn't ping twice).
+
+Each feed only retires its own alerts, so one feed going quiet never re-sends the other's.
+`python -m arbwatch check` lists which alert paths are on. Odds API alerts include up to
+three **Open <venue>** buttons when the feed gives a link on that venue's own website.
+When a venue's bet limit (reported by the feed, or your own `[oddsapi.max_stake]`) is
+smaller than your `max_cost` split, the whole split shrinks to fit and the alert says
+which limit capped it.
+
+## Paper trading ($4,000 fake bankroll)
+
+While `run` is going, and on every **Scan now**, arbwatch "takes" each arb it finds with a
+fake bankroll (default $4,000, split evenly across Kalshi, Polymarket US, Novig and
+ProphetX). It sizes like a careful person would: at most 5% of the bankroll per arb, never
+past an app's bet limit or the cash left in that app, one position per market, 15% of arbs
+marked missed (the price moved), and 0.5% of each stake lost to worse fills. Arbs settle a
+few hours after the game starts; the winning leg is picked at random, weighted by its odds.
+
+Open **Paper trading** on the board for bankroll, profit, per-day pace, a bankroll chart and
+every trade, or download the spreadsheet (`/api/paper.csv`, opens in Excel or Google
+Sheets) with running totals. Change the rules under `[paper]` in `config.toml`; the
+**Reset paper bankroll** button starts over. Data lives in `data/paper.db`. Nothing is sent
+to any venue.
+
+Paper cash is evened out across apps every `rebalance_days` (like a weekly
+withdraw-and-deposit), and the page suggests the transfers. Once a day after
+`daily_summary_hour`, `run` sends a short paper summary to your phone.
+
+**Closing line value (CLV).** Bets logged from a card ("Log these bets", or the +EV and
+Steam chaser buttons) remember their market. Every scan before the game starts updates
+the closing price (FanDuel/DraftKings no-vig fair price, else the best price anywhere),
+and **Bets & bankroll** shows how much your odds beat it. Beating the close over many bets
+is the best early sign your +EV bets are real. **Bets & bankroll** also suggests transfers
+when one app's balance runs low.
+
+## Practice mode (unlimited, no credits)
+
+`python -m arbwatch practice` starts a board at http://127.0.0.1:8766 fed by a fake Odds
+API. It replays the games and markets from your last real scan (or made-up NBA games if
+there is none) with prices that drift every few seconds, so arbs, +EV bets, middles,
+steam and paper trades come and go. It needs no key, spends no credits, sends no phone
+alerts and keeps everything in `data/practice/`, apart from your real scans, bets and paper
+ledger. The board shows a PRACTICE badge. Prices are made up: never bet from it.
+
+## Kalshi maker arbs, pick'em boosts, Pinnacle
+
+- **Kalshi maker arbs** lists near-arbs that become arbs if you post a Kalshi limit bid
+  (default 1¢ under the ask) instead of taking the ask. Kalshi charges makers
+  0.0175 × P × (1−P) per contract versus 0.07 for takers, and some series charge makers
+  nothing. Post the bid first and hedge only after it fills.
+- **Fantasy props / Optimizer** take a payout boost % (e.g. 30 for a Pick6 30% boost:
+  6x becomes 7.8x on the full hit) and recompute break-evens and slip EV.
+- Pinnacle can be a sharp reference: add `"pinnacle"` to `signal_venues` (and optionally
+  `ev_reference = ["pinnacle"]`). It is one more bookmaker, so with the default 4 bet + 2
+  signal + 4 pick'em venues you go past 10 books and every odds call costs double.
+
 ## Local dashboard
+
+With `source = "oddsapi"` or `"all"` the dashboard opens on the **arb board** (direct-feed alerts are under `/classic`): arbs and near misses
+from the last Odds API scan, stakes split for the total you type, odds by venue, and
+your credit budget. The page reads saved scan files only and never shows the API key.
 
 Open **http://127.0.0.1:8765** on the Mac running Arbwatch. The dashboard provides
 an overview, both-venue market details, searchable opportunity/scan history,
@@ -198,7 +353,10 @@ is checked again before sending. ntfy click/actions behavior follows its
 
 Target venues: Kalshi, Polymarket US, ProphetX, Novig, FanDuel Predicts, and
 DraftKings Predictions. Kalshi and Polymarket US have public live polling and
-read-only REST capture adapters; the others remain planned. See
+read-only REST capture adapters. Novig has an opt-in public price feed
+(`[live] novig = true`) whose quotes and comparisons appear in the report and
+dashboard. With `novig_alerts = true` as well, Novig pairs can send the same
+CONDITIONAL alerts as Kalshi/Polymarket, behind the same checks plus Novig's own. The others remain planned. See
 [integration plan](docs/integrations.md), [architecture](docs/architecture.md),
 and [roadmap](docs/roadmap.md).
 

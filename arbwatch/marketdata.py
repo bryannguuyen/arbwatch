@@ -22,6 +22,9 @@ from .notify import NoRedirect
 from .runtime import write_status
 
 MAX_BYTES = 2_000_000
+# Watch-only third venue. Deliberately NOT in BASES, which drives the
+# Kalshi/Polymarket alert pipeline.
+NOVIG_BASE = 'https://api.novig.com/v3/public'
 BASES = {
     'kalshi': 'https://external-api.kalshi.com/trade-api/v2',
     'polymarket_us': 'https://gateway.polymarket.us/v1',
@@ -48,7 +51,7 @@ class Response:
 def get_public(url: str) -> Response:
     """One bounded GET, no retries, redirects, credentials, or cached fallback."""
     parsed = urlsplit(url)
-    bases = (*BASES.values(), 'https://gateway.polymarket.us/v2')
+    bases = (*BASES.values(), 'https://gateway.polymarket.us/v2', NOVIG_BASE)
     if (not any(url.startswith(base + '/') for base in bases)
             or parsed.username or parsed.password or parsed.fragment
             or any(c.isspace() or ord(c) < 32 for c in url)):
