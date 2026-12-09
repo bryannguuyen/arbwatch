@@ -328,3 +328,45 @@ def api(data_dir, path, params, now):
                      'next_timestamp': iso(nxt) if nxt else None, 'data': body}
     except BadRequest as exc:
         return 422, {'message': str(exc)}
+
+
+# ---------- board overlay: fresher direct-feed prices between Odds API scans ----------
+
+LIVE_OVERLAY_MAX_AGE = 120  # the direct feed must have polled this recently
+
+
+def overlay_live(report, live_report, now, fee_odds=None):
+    """Swap in Kalshi/Polymarket US/Novig moneyline prices from the direct feed when
+    they are newer than the last Odds API scan. Display only: arbs, +EV and alerts
+    still come from the scan (alerts on direct-feed prices come from `run`)."""
+    updated = live_report.get('updated_at')
+    if not updated or not 0 <= now - updated <= LIVE_OVERLAY_MAX_AGE or not report.get('groups'):
+        return report
+    live = [e for evs in live_events(live_report).values() for e in evs]
+    scan_at, games = report.get('updated_at') or now, set()
+    for row in report['groups']:
+        if row.get('market_key') != 'h2h':
+            continue
+        teams = set(row.get('outcomes') or ())
+        event = next((e for e in live if set(e['teams']) == teams and row.get('commence_at')
+                      and abs(parse_iso(e['commence_time']) - row['commence_at']) <= MATCH_WINDOW), None)
+        if event is None:
+            continue
+        quotes = row.setdefault('quotes', [])
+        for book in event['bookmakers']:
+            at = parse_iso(book['last_update'])
+            for o in book['markets'][0]['outcomes']:
+                q = next((x for x in quotes if x['venue'] == book['key'] and x['outcome'] == o['name']), None)
+                if q is not None and at <= scan_at - (q.get('age_seconds') or 0):
+                    continue  # The scan's price is as new or newer.
+                if q is None:
+                    q = {'venue': book['key'], 'outcome': o['name'], 'role': 'bet', 'bet_limit': None,
+                         'url': o.get('link'), 'scan_odds': None}
+                    quotes.append(q)
+                else:
+                    q['scan_odds'] = q.get('odds')
+                q.update(odds=str(o['price']), live_at=at, age_seconds=round(scan_at - at, 1),
+                         after_fees=str(fee_odds(book['key'], o['price'])) if fee_odds else None)
+                games.add(row.get('gid'))
+    report['live_overlay'] = {'games': len(games), 'direct_feed_at': updated}
+    return report

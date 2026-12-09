@@ -22,7 +22,7 @@ api_key = "" # Paste your key here. config.toml is never committed; the key is n
 sports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl"] # 1 credit each per scan, skipped free when no games. ["upcoming"] = next 8 games in ANY sport for 1 credit.
 markets = ["h2h"] # Add "spreads" and/or "totals"; each one adds 1 credit per scan.
 bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California.
-signal_venues = ["fanduel", "draftkings"] # Shown for comparison only; never a bet leg.
+signal_venues = ["fanduel", "draftkings", "pinnacle", "betonlineag"] # Sharp compare-only books, sharpest first; never a bet leg. Game-line calls use bet + these (8 of 10 books = 1 credit per market). Paid plan: add "circasports" and "williamhill_us" (Caesars) to fill the last 2 slots.
 min_minutes_between_calls = 270 # Free plan is 500 credits/month: about 5 scans a day at 3 credits.
 max_credits_per_day = 16
 min_credits_left = 20 # Stop calling when the monthly balance gets this low.
@@ -38,6 +38,9 @@ ev_min = "0.02" # +EV bets: show exchange prices at least 2% better than the no-
 ev_min_books = 1 # Reference books (FanDuel, DraftKings) that must price both sides. 2 = stricter.
 ev_alerts = false # true: phone alerts for +EV bets too (needs alerts = true). +EV is NOT risk-free.
 # ev_reference = ["novig", "fanduel", "draftkings"] # Who sets the +EV fair price (default: signal_venues). Low-vig exchanges like novig/prophetx can be sharp references; a venue is never checked against itself.
+# Upside's game-line weights from its 2-year CLV study (Novig sharpest): 
+# ev_reference = ["novig", "kalshi", "fanduel", "draftkings", "pinnacle"]
+# fair_weights = { novig = 7.5, kalshi = 1.1, fanduel = 1.1, draftkings = 1, pinnacle = 1 }
 # fair_weights = { pinnacle = 3, novig = 2 } # Tilt the fair price toward sharper books (0 to 10 each; unlisted = 1, 0 = ignore). Upside-style custom weights.
 # devig = "multiplicative" # How vig is removed for the fair price: multiplicative, additive, power, or worst (lowest fair chance of all three; fewest but safest +EV picks).
 momentum_min = "0.03" # Momentum: FanDuel/DraftKings fair chance moved 3+ points since your last scan while an app kept its old price.
@@ -45,7 +48,7 @@ momentum_window_minutes = 30 # Only compare with a scan this recent. Press Scan 
 momentum_alerts = false # true: phone alerts for momentum plays (needs alerts = true). NOT risk-free.
 middle_max_loss = "0.05" # Middles: show pairs whose usual result (one bet wins) costs at most 5% of the stake.
 middle_alerts = false # true: phone alerts for middles (needs alerts = true).
-# dfs_venues = ["prizepicks", "underdog", "pick6", "parlayplay"] # Pick'em apps for Fantasy props/Optimizer (never bet or alerted). Adding "dabble_us_dfs" needs a paid plan and makes 11 books, which doubles every odds call. Betr has no feed.
+# dfs_venues = ["prizepicks", "underdog", "pick6", "parlayplay"] # Pick'em apps for Fantasy props/Optimizer/parlays (never bet or alerted). They only join prop calls, which take as many comparison books as still fit in 10 (FanDuel and DraftKings by default), so they never double credits. Dabble needs a paid plan; Betr has no feed.
 # [oddsapi.max_stake] # Optional: your own per-venue stake ceiling in dollars (e.g. a ProphetX or
 # Novig account limit). Arbs shrink to fit and the alert says which limit capped them.
 # prophetx = "250"

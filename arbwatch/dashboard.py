@@ -95,12 +95,28 @@ class Application:
                              'min_credits_left': o.min_credits_left,
                              'key_configured': bool(o.api_key)})
         report.pop('api_key', None)
+        if self.cfg.source == 'all':
+            report = self.live_prices(report, o, now)
         return {'now': now, 'version': __version__, 'report': report,
                 'budget': report.get('budget') or {k: budget.get(k) for k in
                           ('day', 'credits_today', 'last_call_at', 'remaining', 'used')},
                 'tracker': {'state': status.get('state'),
                             'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
                 'settings': settings}
+
+    def live_prices(self, report, o, now):
+        """Newer Kalshi/Polymarket US/Novig moneylines from the direct feed (display only)."""
+        from decimal import Decimal
+        from .oddsfeed import overlay_live
+        fees = o.scan_settings().fees if o is not None else {}
+
+        def fee_odds(venue, price):
+            fee = fees.get(venue)
+            return None if fee is None else round(fee.effective_odds(Decimal(str(price)), False), 4)
+        try:
+            return overlay_live(report, read_json(self.cfg.data_dir / 'live.json'), now, fee_odds)
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            return report
 
     def paper(self, action, *args):
         """Paper trading ledger (fake money). action: summary, csv, record, reset."""

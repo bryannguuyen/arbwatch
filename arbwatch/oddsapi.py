@@ -51,7 +51,9 @@ LINK_DOMAINS = {
 }
 VENUE_NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
                'prophetx': 'ProphetX', 'fanduel': 'FanDuel', 'draftkings': 'DraftKings',
-               'pinnacle': 'Pinnacle'}
+               'pinnacle': 'Pinnacle', 'betmgm': 'BetMGM', 'betrivers': 'BetRivers',
+               'espnbet': 'theScore Bet', 'williamhill_us': 'Caesars', 'fanatics': 'Fanatics',
+               'lowvig': 'LowVig', 'betonlineag': 'BetOnline', 'circasports': 'Circa'}
 
 
 class OddsApiError(Exception):
@@ -65,10 +67,13 @@ class OddsSettings:
     sports: tuple[str, ...] = ('basketball_nba', 'icehockey_nhl', 'americanfootball_nfl')
     markets: tuple[str, ...] = ('h2h',)
     bet_venues: tuple[str, ...] = arbscan.BET_VENUES
-    signal_venues: tuple[str, ...] = ('fanduel', 'draftkings')
+    # Comparison books (not legal to bet in CA; never a bet leg), sharpest first: Upside's
+    # CLV study ranks FanDuel then DraftKings top among sportsbooks; OddsJam and most sharp
+    # bettors devig against Pinnacle and BetOnline. Soft books that limit winners (BetMGM,
+    # BetRivers, Hard Rock) are left out. Circa and Caesars (williamhill_us) need a paid plan.
+    signal_venues: tuple[str, ...] = ('fanduel', 'draftkings', 'pinnacle', 'betonlineag')
     # Pick'em (DFS) apps: their props are compared with the fair price, never bet or alerted.
-    # Default keeps all venues in one 10-book credit group; adding dabble_us_dfs makes 11,
-    # which doubles the cost of every odds call.
+    # They only have player props, so they join prop calls only (see prop_bookmakers).
     dfs_venues: tuple[str, ...] = ('prizepicks', 'underdog', 'pick6', 'parlayplay')
     min_minutes_between_calls: float = 270  # ~5 scans/day of 3 credits on the free plan.
     max_credits_per_day: int = 16
@@ -113,8 +118,23 @@ class OddsSettings:
         return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues, *self.dfs_venues)))
 
     @property
+    def line_bookmakers(self):
+        """Game-line calls: pick'em apps have no game lines, so they are left out."""
+        return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues)))
+
+    @property
+    def prop_bookmakers(self):
+        """Prop calls: bet venues + pick'em apps, then comparison books (sharpest first)
+        until the 10-book credit group is full. More books than that never cost extra here."""
+        base = tuple(dict.fromkeys((*self.bet_venues, *self.dfs_venues)))
+        room = max(0, math.ceil(len(base) / 10) * 10 - len(base))
+        signal = [v for v in self.signal_venues if v not in base]
+        return base + tuple(signal[:room])
+
+    @property
     def book_groups(self):
-        return math.ceil(len(self.bookmakers) / 10)
+        """Credit groups per prop market fetched."""
+        return math.ceil(len(self.prop_bookmakers) / 10)
 
     @property
     def reference(self):
@@ -122,7 +142,7 @@ class OddsSettings:
 
     @property
     def cost_per_sport(self):
-        return len(self.markets) * math.ceil(len(self.bookmakers) / 10)
+        return len(self.markets) * math.ceil(len(self.line_bookmakers) / 10)
 
     @property
     def cost_per_cycle(self):
@@ -550,7 +570,7 @@ class OddsTracker:
                     errors[sport] = str(exc)
                     continue
             params = {'markets': ','.join(self.settings.markets),
-                      'bookmakers': ','.join(self.settings.bookmakers),
+                      'bookmakers': ','.join(self.settings.line_bookmakers),
                       'oddsFormat': 'decimal', 'dateFormat': 'iso',
                       'includeLinks': 'true', 'includeBetLimits': 'true'}
             try:
@@ -608,7 +628,7 @@ class OddsTracker:
         order = sorted(games.items(), key=lambda kv: kv[1][0])[:s.max_events_per_scan]
         stats = {'games_checked': 0, 'markets_fetched': 0, 'stopped': None}
         bet, dfs, signal = set(s.bet_venues), set(s.dfs_venues), set(s.signal_venues)
-        books, groups_n = ','.join(s.bookmakers), s.book_groups
+        books, groups_n = ','.join(s.prop_bookmakers), s.book_groups
 
         def run(calls):
             """[(tag, path, params)] -> {tag: (data, quota) or OddsApiError}"""

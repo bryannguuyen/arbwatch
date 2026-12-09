@@ -158,7 +158,7 @@ class PickEm(unittest.TestCase):
                    {'key': 'fanduel', 'last_update': t0, 'markets': mk('1.70', '2.20')}]}]
         with tempfile.TemporaryDirectory() as d:
             s = OddsSettings(api_key=KEY, sports=('upcoming',), extra_markets=('all',), max_quote_age_seconds=600,
-                             alerts=True, ev_alerts=True)
+                             alerts=True, ev_alerts=True, dfs_venues=('prizepicks',))
             t = OddsTracker(s, Limits(), Path(d), PropsClient(events()), clock=lambda: NOW)
             alerts = t.evaluate(ev, {}, NOW)
         row = t.report['groups'][0]
@@ -167,7 +167,8 @@ class PickEm(unittest.TestCase):
         self.assertEqual(alerts, [])
         self.assertIsNotNone(row['fair_probability'])
 
-    def test_dabble_doubles_prop_cost(self):
+    def test_a_fifth_pickem_app_squeezes_out_a_comparison_book_not_credits(self):
         s = load_settings({'api_key': KEY, 'dfs_venues': ['prizepicks', 'underdog', 'pick6', 'parlayplay', 'dabble_us_dfs']},
                           required=True)
-        self.assertEqual(s.book_groups, 2)
+        self.assertEqual(s.book_groups, 1)
+        self.assertEqual(s.prop_bookmakers[-1], 'fanduel')  # Only the sharpest comparison book still fits.

@@ -202,3 +202,69 @@ class Historical(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def board_report(scan_at=T0, age=30):
+    q = lambda v, o, odds: {'venue': v, 'outcome': o, 'odds': odds, 'after_fees': odds, 'age_seconds': age,
+                           'role': 'bet', 'bet_limit': None, 'url': None}
+    return {'updated_at': scan_at, 'groups': [
+        {'gid': 'g1', 'title': 'Los Angeles Lakers @ Boston Celtics', 'commence_at': T0 + 7200,
+         'market_key': 'h2h', 'outcomes': ['Boston Celtics', 'Los Angeles Lakers'],
+         'quotes': [q('kalshi', 'Los Angeles Lakers', '2.1'), q('fanduel', 'Los Angeles Lakers', '2.3')]},
+        {'gid': 'g2', 'title': 'Los Angeles Lakers @ Boston Celtics', 'commence_at': T0 + 7200,
+         'market_key': 'spreads', 'outcomes': ['Boston Celtics -4.5', 'Los Angeles Lakers +4.5'],
+         'quotes': [q('kalshi', 'Los Angeles Lakers +4.5', '1.9')]}]}
+
+
+class BoardOverlay(unittest.TestCase):
+    def test_newer_direct_price_replaces_the_scan_price(self):
+        r = oddsfeed.overlay_live(board_report(), live_report(T0 + 300), T0 + 310,
+                                  fee_odds=lambda v, o: round(o * 0.98, 4))
+        k = [q for q in r['groups'][0]['quotes'] if q['venue'] == 'kalshi']
+        self.assertEqual(len(k), 2)  # Boston was not in the scan; the direct feed adds it.
+        lal = [q for q in k if q['outcome'] == 'Los Angeles Lakers'][0]
+        self.assertEqual((lal['odds'], lal['scan_odds'], lal['live_at']), ('2.5', '2.1', T0 + 299))
+        self.assertEqual(lal['after_fees'], '2.45')
+        fd = [q for q in r['groups'][0]['quotes'] if q['venue'] == 'fanduel'][0]
+        self.assertNotIn('live_at', fd)
+        # Spreads are untouched: the direct feed is moneyline only.
+        self.assertEqual(r['groups'][1]['quotes'][0]['odds'], '1.9')
+        self.assertEqual(r['live_overlay']['games'], 1)
+
+    def test_stale_or_older_direct_prices_are_ignored(self):
+        stale = oddsfeed.overlay_live(board_report(), live_report(T0 + 300), T0 + 300 + oddsfeed.LIVE_OVERLAY_MAX_AGE + 1)
+        self.assertEqual(stale['groups'][0]['quotes'][0]['odds'], '2.1')
+        older = oddsfeed.overlay_live(board_report(scan_at=T0 + 400, age=0), live_report(T0 + 300), T0 + 320)
+        self.assertEqual(older['groups'][0]['quotes'][0]['odds'], '2.1')
+
+    def test_different_game_time_is_not_matched(self):
+        rep = board_report()
+        for g in rep['groups']:
+            g['commence_at'] += 86400
+        r = oddsfeed.overlay_live(rep, live_report(T0 + 300), T0 + 310)
+        self.assertEqual(r['groups'][0]['quotes'][0]['odds'], '2.1')
+
+
+class DashboardLivePrices(Base):
+    def test_board_shows_newer_direct_prices_with_fees(self):
+        import json
+        import time
+        from arbwatch.config import load
+        from arbwatch.dashboard import Application
+        now = time.time()
+        cfg_path = self.dir / 'config.toml'
+        cfg_path.write_text('source = "all"\npoll_seconds = 5\n[oddsapi]\napi_key = "k' + 'x' * 31 + '"\n')
+        cfg = load(cfg_path)
+        data = cfg.data_dir
+        data.mkdir(parents=True, exist_ok=True)
+        rep = board_report(scan_at=now - 600)
+        for g in rep['groups']:
+            g['commence_at'] = now + 7200
+        (data / 'oddsapi.json').write_text(json.dumps(rep))
+        live = live_report(now - 5)
+        live['games'][0]['start_at'] = now + 7200
+        (data / 'live.json').write_text(json.dumps(live))
+        out = Application(cfg).odds()['report']
+        lal = [q for q in out['groups'][0]['quotes'] if q['venue'] == 'kalshi' and q['outcome'] == 'Los Angeles Lakers'][0]
+        self.assertEqual((lal['odds'], lal['scan_odds']), ('2.5', '2.1'))
+        self.assertLess(float(lal['after_fees']), 2.5)  # Kalshi fee applied.

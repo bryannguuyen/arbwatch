@@ -10,6 +10,14 @@ const VENUES = {
   fanduel: {name: 'FanDuel', short: 'FD', cls: 'v-ref', domains: []},
   draftkings: {name: 'DraftKings', short: 'DK', cls: 'v-ref', domains: []},
   pinnacle: {name: 'Pinnacle', short: 'PIN', cls: 'v-ref', domains: []},
+  betmgm: {name: 'BetMGM', short: 'MGM', cls: 'v-ref', domains: []},
+  betrivers: {name: 'BetRivers', short: 'BR', cls: 'v-ref', domains: []},
+  espnbet: {name: 'theScore Bet', short: 'TS', cls: 'v-ref', domains: []},
+  williamhill_us: {name: 'Caesars', short: 'CZR', cls: 'v-ref', domains: []},
+  fanatics: {name: 'Fanatics', short: 'FN', cls: 'v-ref', domains: []},
+  lowvig: {name: 'LowVig', short: 'LV', cls: 'v-ref', domains: []},
+  betonlineag: {name: 'BetOnline', short: 'BOL', cls: 'v-ref', domains: []},
+  circasports: {name: 'Circa', short: 'CIR', cls: 'v-ref', domains: []},
   prizepicks: {name: 'PrizePicks', short: 'PP', cls: 'v-dfs', domains: []},
   underdog: {name: 'Underdog', short: 'UD', cls: 'v-dfs', domains: []},
   pick6: {name: 'DK Pick6', short: 'P6', cls: 'v-dfs', domains: []},
@@ -239,7 +247,7 @@ function renderDetail(g) {
      const role = g.quotes.find(q => q.venue === v).role;
      return `<tr class="${role}"><th>${chip(v)}<span>${esc(venue(v).name)}</span>${role === 'signal' ? '<i class="ref">ref</i>' : ''}</th>${outs.map(o => {
        const q = price(v, o), href = q && safeURL(q.url, v), isBest = g.best?.[o]?.venue === v;
-       return `<td class="${isBest ? 'hi' : ''}">${q ? (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(odds(q.odds))}</a>` : esc(odds(q.odds))) + `<small>${esc(ago(q.age_seconds))}${q.bet_limit ? ' · lim ' + money(Number(q.bet_limit)) : ''}</small>` : '—'}</td>`;
+       return `<td class="${isBest ? 'hi' : ''}">${q ? (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(odds(q.odds))}</a>` : esc(odds(q.odds))) + `<small>${q.live_at ? 'live ' + esc(ago((state.data?.now || Date.now() / 1000) - q.live_at)) : esc(ago(q.age_seconds))}${q.bet_limit ? ' · lim ' + money(Number(q.bet_limit)) : ''}</small>` : '—'}</td>`;
      }).join('')}</tr>`;
    }).join('')}</tbody></table>`;
   const payouts = c ? `<div class="outs">${c.legs.map(l => {

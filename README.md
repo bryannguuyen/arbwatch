@@ -190,7 +190,8 @@ lands between the lines both win. `middle_max_loss` (5%) sets how costly a miss 
 `middle_alerts = true` sends them to your phone.
 
 **Fantasy props + Optimizer (pick'em).** PrizePicks, Underdog, DK Pick6 and ParlayPlay props come
-from The Odds API (`dfs_venues`; Dabble is paid-only and doubles credits, Betr has no feed). Each
+from The Odds API (`dfs_venues`; they only join prop calls, so they don't cost extra; Dabble is
+paid-only, Betr has no feed). Each
 pick's hit chance is the no-vig FanDuel/DraftKings price on the same line; it is +EV when that beats
 the slip's break-even. The optimizer builds the best slip for every Power/Flex size. Payouts start
 from PrizePicks' standard table and can be edited per app on the page.
@@ -275,9 +276,15 @@ ledger. The board shows a PRACTICE badge. Prices are made up: never bet from it.
   nothing. Post the bid first and hedge only after it fills.
 - **Fantasy props / Optimizer** take a payout boost % (e.g. 30 for a Pick6 30% boost:
   6x becomes 7.8x on the full hit) and recompute break-evens and slip EV.
-- Pinnacle can be a sharp reference: add `"pinnacle"` to `signal_venues` (and optionally
-  `ev_reference = ["pinnacle"]`). It is one more bookmaker, so with the default 4 bet + 2
-  signal + 4 pick'em venues you go past 10 books and every odds call costs double.
+- Compare-only books (default, sharpest first): FanDuel, DraftKings, Pinnacle, BetOnline. Upside's
+  two-year CLV study ranks Novig, then Kalshi, then FanDuel and DraftKings sharpest, and gives books
+  that limit winners (BetMGM, BetRivers, Hard Rock, Fanatics) almost no weight; OddsJam and most sharp
+  bettors devig against Pinnacle, BetOnline and Circa. Circa and Caesars need a paid plan.
+- Credits: game-line calls send bet + compare books (8, one credit group). Pick'em apps only have
+  props, so they join prop calls only, and prop calls keep as many compare books as still fit in 10
+  (FanDuel and DraftKings with the 4 default apps). Neither call goes past one group by default.
+- To weight the fair price like Upside: `ev_reference = ["novig", "kalshi", "fanduel", "draftkings",
+  "pinnacle"]` and `fair_weights = { novig = 7.5, kalshi = 1.1, fanduel = 1.1, draftkings = 1, pinnacle = 1 }`.
 
 ## Local dashboard
 
