@@ -84,6 +84,11 @@ def synthetic_groups(now: float) -> list:
             labels = [f'{who} Over {pt}', f'{who} Under {pt}']
             qs = q(labels, [0.5, 0.5], (*BET, 'fanduel', 'draftkings', 'prizepicks', 'underdog'))
             out.append({**base, 'market_key': stat, 'line': f'{who} {pt}', 'quotes': qs})
+        # Pick'em Fantasy Score line (DFS apps only, like The Odds API's player_fantasy_points).
+        fpt = 42.5 + round(4 * _unit('fpt', i))
+        labels = [f'{who} Over {fpt}', f'{who} Under {fpt}']
+        out.append({**base, 'market_key': 'player_fantasy_points', 'line': f'{who} {fpt}',
+                    'quotes': q(labels, [0.5, 0.5], ('prizepicks', 'underdog'))})
     return out
 
 

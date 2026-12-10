@@ -205,7 +205,7 @@ class ArbBoardTests(unittest.TestCase):
         code, body = get('/')
         self.assertEqual(code, 200); self.assertIn(b'board.js', body)
         self.assertIn(b'Market overview', get('/classic')[1])
-        for asset in ('/board.js', '/board.css', '/tools.js'):
+        for asset in ('/board.js', '/board.css', '/tools.js', '/slips.js'):
             self.assertEqual(get(asset)[0], 200)
         code, body = get('/api/odds')
         self.assertEqual(code, 200); self.assertNotIn(b'secretkey123', body)

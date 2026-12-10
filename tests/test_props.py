@@ -48,6 +48,7 @@ class PropsClient(FakeClient):
                                               {'key': 'player_assists'}]},
                 {'key': 'prophetx', 'markets': [{'key': 'player_points'}, {'key': 'player_first_basket'}]},
                 {'key': 'fanduel', 'markets': [{'key': 'player_assists'}]},
+                {'key': 'prizepicks', 'markets': [{'key': 'player_fantasy_points'}, {'key': 'player_blocks'}]},
             ]}, {'remaining': 470, 'last': 1}, NOW, NOW
         if '/events/' in path:
             return event_odds(), {'remaining': 468, 'last': len(params['markets'].split(','))}, NOW, NOW
@@ -122,10 +123,12 @@ class Tracking(unittest.TestCase):
         self.assertIn('/v4/sports/basketball_nba/events/nba1/markets', paths)
         odds_call = next(params for p, params in client.calls if p.endswith('/events/nba1/odds'))
         # player_assists: Kalshi + FanDuel (reference) is enough for +EV, so it is fetched too.
-        self.assertEqual(odds_call['markets'], 'player_assists,player_first_basket,player_points')
+        # player_fantasy_points is pick'em only, but the Fantasy scores tool compares against it.
+        # player_blocks on PrizePicks alone has nothing to compare with, so it stays out.
+        self.assertEqual(odds_call['markets'], 'player_assists,player_fantasy_points,player_first_basket,player_points')
         self.assertIn('player_points', {a.group.market for a in arbs})
         stats = t.report['extra_markets']
-        self.assertEqual(stats['markets_fetched'], 3 * stats['games_checked'])
+        self.assertEqual(stats['markets_fetched'], 4 * stats['games_checked'])
 
     def test_credit_cap_stops_prop_calls(self):
         t, client, _ = self.run_scan()

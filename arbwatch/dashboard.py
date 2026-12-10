@@ -376,7 +376,7 @@ def make_server(cfg, port=8765, tracker_factory=None):
             try:
                 pages = {'/': 'board.html' if app.cfg.source in ('oddsapi', 'all') else 'index.html',
                          '/board': 'board.html', '/classic': 'index.html'}
-                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js', '/replica.js'):
+                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js', '/replica.js', '/slips.js'):
                     name = pages.get(path.path) or path.path[1:]
                     mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
                             'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]

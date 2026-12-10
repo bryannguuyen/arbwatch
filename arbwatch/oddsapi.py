@@ -60,6 +60,10 @@ class OddsApiError(Exception):
     """Safe to print: never contains the key."""
 
 
+# Markets only pick'em apps post that are still worth fetching under extra_markets.
+PICKEM_ONLY = frozenset({'player_fantasy_points'})
+
+
 @dataclass(frozen=True)
 class OddsSettings:
     api_key: str = field(default='', repr=False)
@@ -673,8 +677,11 @@ class OddsTracker:
                 errors[f'{sport} props'] = 'Unexpected markets response'
                 continue
             # Two bet venues (arbs, middles) or a bet/pick'em app plus a reference book (+EV).
+            # Pick'em Fantasy Score lines have no sportsbook price, but the board's Fantasy
+            # scores tool compares them with the books' props, so they come along (1 credit).
             keys = sorted(k for k, venues in offered.items()
-                          if (len(venues & bet) >= 2 or (venues & (bet | dfs) and venues & signal))
+                          if (len(venues & bet) >= 2 or (venues & (bet | dfs) and venues & signal)
+                              or (k in PICKEM_ONLY and venues & dfs))
                           and k not in s.markets and BOOK_KEY.fullmatch(k)
                           and (s.extra_markets == ('all',) or k in s.extra_markets))
             if keys:

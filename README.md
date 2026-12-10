@@ -196,6 +196,20 @@ pick's hit chance is the no-vig FanDuel/DraftKings price on the same line; it is
 the slip's break-even. The optimizer builds the best slip for every Power/Flex size. Payouts start
 from PrizePicks' standard table and can be edited per app on the page.
 
+**Slip generator (pick'em).** Like DGFantasy's AI Slip Generator: it builds the top slips for one
+app (or the best of every slip type) from the highest hit-chance picks and ranks them by profit
+margin, the average return per $1 entry. Limits: one pick per player, picks per game (1, 2 or
+any) and how many slips one pick can appear in. Each slip gets a correlation flag (Independent,
+Stacked, Hedged or Mixed) from its same-game pairs; the EV itself treats picks as independent.
+Save a slip you played to the tracker, mark the result after the games, and it adds up units,
+profit, ROI and expected profit. Saved slips stay in your browser (localStorage `aw-slips`).
+
+**Fantasy scores.** Turns each player's sportsbook props into an expected fantasy score with
+PrizePicks scoring (NBA and NFL) and compares it with the pick'em apps' Fantasy Score lines. With
+`extra_markets = "all"`, Fantasy Score lines (`player_fantasy_points`) are fetched when a pick'em
+app posts them: about 1 extra credit per game. Missing props make the estimate run low; the page
+says which ones are missing.
+
 **Odds screen, prop discrepancies, steam chaser.** The odds screen puts every app's price side
 by side. Prop discrepancies lists props where apps post different main lines. Steam chaser is the
 Momentum list under a new name.

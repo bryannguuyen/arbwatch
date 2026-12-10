@@ -243,3 +243,4 @@ input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);
 /* Form fields: input borders at 3:1 against panels (WCAG non-text contrast) */
 .form input,.form select,.watch-form input,.watch-form select,.pt-form input,input.cents,input.payout,.boost input,.top select,.search,.stake{border-color:var(--input)}
 .evbar{margin-bottom:10px}
+.sgen{cursor:default}.sgen .legs .ptable{margin:0}.sgen .legs p{margin:4px 0 0}
