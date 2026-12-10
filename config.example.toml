@@ -68,8 +68,8 @@ max_skew_seconds = 2
 enabled = true
 bankroll = "4000"
 venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # bankroll split evenly across these
-max_stake_pct = "0.05" # most of the bankroll put into one arb (both legs together)
-min_stake = "20"       # skip arbs smaller than this after sizing
+# max_stake_pct = "0.05" # optional cap: most of the bankroll put into one arb (off = full arb size)
+# min_stake = "20"       # optional: skip arbs smaller than this after sizing (off = take every size)
 slippage = "0.005"     # share of each arb's stake lost to worse fills
 miss_rate = "0.15"     # share of arbs "missed" because the price moved first
 settle_hours = 3       # Odds API arbs settle this long after game start

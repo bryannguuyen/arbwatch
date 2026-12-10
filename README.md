@@ -237,8 +237,9 @@ which limit capped it.
 
 While `run` is going, and on every **Scan now**, arbwatch "takes" each arb it finds with a
 fake bankroll (default $4,000, split evenly across Kalshi, Polymarket US, Novig and
-ProphetX). It sizes like a careful person would: at most 5% of the bankroll per arb, never
-past an app's bet limit or the cash left in that app, one position per market, 15% of arbs
+ProphetX). It takes each arb at its full size (your `max_cost`), never
+past an app's bet limit or the cash left in that app (optional caps: `max_stake_pct`,
+`min_stake`), one position per market, 15% of arbs
 marked missed (the price moved), and 0.5% of each stake lost to worse fills. Arbs settle a
 few hours after the game starts; the winning leg is picked at random, weighted by its odds.
 
