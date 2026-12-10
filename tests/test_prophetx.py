@@ -16,6 +16,8 @@ from test_oddsapi import KEY, NOW, FakeClient
 
 ACCESS, SECRET = 'px-access-123', 'px-secret-456'
 START = '2026-12-11T03:00:00Z'
+SLEEPS = []
+NOSLEEP = SLEEPS.append
 
 
 def sel(name, price, qty=100, strike=None):
@@ -54,8 +56,9 @@ class FakeResp(io.BytesIO):
 class FakeOpener:
     """Plays ProphetX: login, refresh, tournaments, games, markets."""
 
-    def __init__(self, fail_401_once=False):
+    def __init__(self, fail_401_once=False, fail_429_once=False):
         self.calls, self.fail_401_once, self.tokens = [], fail_401_once, 0
+        self.fail_429_once = fail_429_once
 
     def open(self, req, timeout=None):
         parts = urlsplit(req.full_url)
@@ -68,6 +71,9 @@ class FakeOpener:
             if path == '/auth/login':
                 data['refresh_token'] = 'refresh1'
             return FakeResp(json.dumps({'data': data}).encode())
+        if self.fail_429_once:
+            self.fail_429_once = False
+            raise urllib.error.HTTPError(req.full_url, 429, 'slow down', {}, None)
         if self.fail_401_once:
             self.fail_401_once = False
             raise urllib.error.HTTPError(req.full_url, 401, 'no', {}, None)
@@ -118,7 +124,7 @@ class Sessions(unittest.TestCase):
     def test_logs_in_once_then_refreshes_and_retries_a_401(self):
         clock = [NOW]
         opener = FakeOpener()
-        s = prophetx.Session(ACCESS, SECRET, opener=opener, clock=lambda: clock[0])
+        s = prophetx.Session(ACCESS, SECRET, opener=opener, clock=lambda: clock[0], sleep=NOSLEEP)
         s.get('/mm/get_tournaments')
         s.get('/mm/get_tournaments')
         self.assertEqual([c[1] for c in opener.calls].count('/auth/login'), 1)
@@ -132,8 +138,25 @@ class Sessions(unittest.TestCase):
         self.assertEqual(opener.calls[-1][4], 'Bearer tok3')  # Refreshed again, no new login.
         self.assertEqual([c[1] for c in opener.calls].count('/auth/login'), 1)
 
+    def test_waits_and_retries_once_on_429(self):
+        opener = FakeOpener(fail_429_once=True)
+        s = prophetx.Session(ACCESS, SECRET, opener=opener, clock=lambda: NOW, sleep=NOSLEEP)
+        del SLEEPS[:]
+        s.get('/mm/get_sport_events', {'tournament_id': 132})
+        self.assertIn(prophetx.RETRY_WAIT, SLEEPS)
+        self.assertEqual([c[1] for c in opener.calls].count('/mm/get_sport_events'), 2)
+        # Calls are spaced to stay under 1 request/second.
+        self.assertTrue(all(0 < w <= prophetx.SPACING for w in SLEEPS if w != prophetx.RETRY_WAIT))
+
+    def test_known_leagues_skip_the_tournament_call(self):
+        opener = FakeOpener()
+        s = prophetx.Session(ACCESS, SECRET, opener=opener, clock=lambda: NOW, sleep=NOSLEEP)
+        self.assertEqual(prophetx.tournament_ids(s, ['basketball_nba', 'icehockey_nhl']),
+                         {'basketball_nba': 132, 'icehockey_nhl': 234})
+        self.assertEqual(opener.calls, [])
+
     def test_order_endpoints_cannot_be_called(self):
-        s = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW)
+        s = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW, sleep=NOSLEEP)
         for path in ('/v4/mm/submit_order', '/v4/mm/cancel_all_orders', '/v4/mm/get_balance'):
             with self.assertRaises(prophetx.ProphetXError):
                 s.get(path)
@@ -143,7 +166,7 @@ class Sessions(unittest.TestCase):
         class Down:
             def open(self, req, timeout=None):
                 raise urllib.error.HTTPError(req.full_url, 403, 'no', {}, None)
-        s = prophetx.Session(ACCESS, SECRET, opener=Down(), clock=lambda: NOW)
+        s = prophetx.Session(ACCESS, SECRET, opener=Down(), clock=lambda: NOW, sleep=NOSLEEP)
         with self.assertRaises(prophetx.ProphetXError) as ctx:
             s.get('/mm/get_tournaments')
         self.assertNotIn(ACCESS, str(ctx.exception))
@@ -152,7 +175,7 @@ class Sessions(unittest.TestCase):
 
 class Attach(unittest.TestCase):
     def test_replaces_odds_api_prices_and_keeps_the_link(self):
-        s = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW)
+        s = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW, sleep=NOSLEEP)
         games = prophetx.fetch_games(s, ['basketball_nba', 'americanfootball_nfl'])
         self.assertEqual(len(games), 1)
         events = [odds_event()]
@@ -166,7 +189,7 @@ class Attach(unittest.TestCase):
 
     def test_nfl_is_not_read(self):
         opener = FakeOpener()
-        s = prophetx.Session(ACCESS, SECRET, opener=opener, clock=lambda: NOW)
+        s = prophetx.Session(ACCESS, SECRET, opener=opener, clock=lambda: NOW, sleep=NOSLEEP)
         self.assertEqual(prophetx.fetch_games(s, ['americanfootball_nfl']), [])
         self.assertEqual([c for c in opener.calls if c[1] == '/mm/get_sport_events'], [])
 
@@ -180,7 +203,7 @@ class Tracking(unittest.TestCase):
                          signal_venues=(), max_quote_age_seconds=600, include_live=True, prophetx_direct=True)
         client = FakeClient(events)
         client.games = {'basketball_nba': events}
-        session = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW)
+        session = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW, sleep=NOSLEEP)
         t = OddsTracker(s, Limits(min_profit=Decimal('0.01')), Path(d.name), client, clock=lambda: NOW,
                         prophetx_session=session)
         t.poll(manual=True)

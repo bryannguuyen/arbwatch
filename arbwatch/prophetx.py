@@ -32,6 +32,10 @@ ALLOWED = {('POST', '/auth/login'), ('POST', '/auth/refresh'), ('GET', '/mm/get_
 MAX_BYTES = 5_000_000
 TOKEN_LIFE = 8 * 60  # Access tokens last 10 minutes; refresh a little early.
 BATCH = 50  # get_multiple_markets takes up to 50 event ids.
+# Self-serve keys start at 1 request/second per endpoint (HTTP 429 above that), so space
+# every call a little over a second apart and wait once more on a 429.
+SPACING = 1.1
+RETRY_WAIT = 2.0
 # Odds API sport key -> ProphetX tournament names (ids from ProphetX's docs as a fallback).
 LEAGUES = {'basketball_nba': ({'nba'}, 132), 'icehockey_nhl': ({'nhl'}, 234),
            'basketball_ncaab': ({'ncaab', 'ncaa basketball', 'ncaa division i', 'ncaam',
@@ -46,22 +50,23 @@ _SESSIONS = {}  # (base, access_key) -> Session: one login per process, not per 
 _LOCK = threading.Lock()
 
 
-def session_for(access_key, secret_key, sandbox=False, opener=None, clock=time.time):
+def session_for(access_key, secret_key, sandbox=False, opener=None, clock=time.time, sleep=time.sleep):
     base = SANDBOX if sandbox else PRODUCTION
     with _LOCK:
         s = _SESSIONS.get((base, access_key))
         if s is None or s.secret_key != secret_key:
-            s = _SESSIONS[(base, access_key)] = Session(access_key, secret_key, base, opener, clock)
+            s = _SESSIONS[(base, access_key)] = Session(access_key, secret_key, base, opener, clock, sleep)
         return s
 
 
 class Session:
     """Logs in once, then refreshes; ProphetX caps live sessions at 20 per key."""
 
-    def __init__(self, access_key, secret_key, base=PRODUCTION, opener=None, clock=time.time):
+    def __init__(self, access_key, secret_key, base=PRODUCTION, opener=None, clock=time.time, sleep=time.sleep):
         self.access_key, self.secret_key, self.base = access_key, secret_key, base
         self.opener = opener or urllib.request.build_opener(_NoRedirect)
-        self.clock = clock
+        self.clock, self.sleep = clock, sleep
+        self._last = None  # time.monotonic() of the last call
         self._token = self._refresh = None
         self._at = 0.0
 
@@ -101,6 +106,23 @@ class Session:
     def _send(self, method, path, params=None, body=None, token=None):
         if (method, path) not in ALLOWED:
             raise ProphetXError('Only ProphetX read-only endpoints are allowed')
+        try:
+            return self._send_once(method, path, params, body, token)
+        except ProphetXError as exc:
+            if 'HTTP 429' not in str(exc):
+                raise
+            self.sleep(RETRY_WAIT)  # Over the per-second limit: wait, try once more.
+            return self._send_once(method, path, params, body, token)
+
+    def _pace(self):
+        if self._last is not None:
+            wait = SPACING - (time.monotonic() - self._last)
+            if wait > 0:
+                self.sleep(wait)
+        self._last = time.monotonic()
+
+    def _send_once(self, method, path, params, body, token):
+        self._pace()
         url = self.base + path
         if params:
             url += '?' + urllib.parse.urlencode(params)
@@ -240,8 +262,8 @@ def _total(out, sides):
 def tournament_ids(session, sport_keys) -> dict:
     """Odds API sport key -> ProphetX tournament id, by name (doc ids as a fallback)."""
     wanted = {k: LEAGUES[k] for k in sport_keys if k in LEAGUES}
-    if not wanted:
-        return {}
+    if all(fallback for _, fallback in wanted.values()):
+        return {k: fallback for k, (_, fallback) in wanted.items()}  # Saves a call (1/second limit).
     found = {}
     data = session.get('/mm/get_tournaments')
     for t in (data.get('data') or {}).get('tournaments') or []:
