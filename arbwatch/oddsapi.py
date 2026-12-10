@@ -13,7 +13,7 @@ sport. The free plan has 500 credits a month. Calls are spaced by
 API reports fewer than `min_credits_left`. The budget is saved in the data
 folder so restarts cannot burst through it.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
@@ -853,6 +853,13 @@ class OddsTracker:
             errors['prophetx'] = type(exc).__name__
             self.prophetx_stats = {'games_found': 0, 'games_matched': 0}
 
+    def _arb_without_gemini(self, group, scan, now) -> list:
+        """The best arb that leaves Gemini out, so an unreviewed Gemini leg can't hide a real one."""
+        venues = tuple(v for v in scan.bet_venues if v != 'gemini')
+        alt = arbscan.find_arb(group, replace(scan, bet_venues=venues), self.limits.max_cost, now)
+        good = alt is not None and arbscan.qualifies(alt, self.limits.min_profit, self.limits.min_roi)
+        return [alt] if good else []
+
     def evaluate(self, events, errors, now):
         s = self.settings
         try:
@@ -884,6 +891,8 @@ class OddsTracker:
                 self.paper_candidates.append(arb)
             if ok and s.alerts and not gem:
                 arbs.append(arb)
+            elif ok and s.alerts:
+                arbs.extend(self._arb_without_gemini(g, scan, now))
             ref, age = s.reference, s.max_quote_age_seconds
             fair = arbscan.fair_probabilities(g, ref, now, age, s.devig, s.fair_weights)
             books = arbscan.signal_books(g, ref, now, age)
