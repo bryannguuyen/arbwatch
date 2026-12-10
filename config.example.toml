@@ -27,6 +27,9 @@ bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in Califor
 # prophetx_direct = true
 # prophetx_access_key = "..."  # Or set PROPHETX_ACCESS_KEY / PROPHETX_SECRET_KEY instead.
 # prophetx_secret_key = "..."
+# Auto-scans only inside these hours (24-hour clock, this computer's time zone). Scan now
+# still works any time. Needs auto_scan = true; spacing still comes from min_minutes_between_calls.
+# scan_windows = ["17:15-20:45"]
 signal_venues = ["fanduel", "draftkings", "pinnacle", "betonlineag"] # Sharp compare-only books, sharpest first; never a bet leg. Game-line calls use bet + these (8 of 10 books = 1 credit per market). Paid plan: add "circasports" and "williamhill_us" (Caesars) to fill the last 2 slots.
 min_minutes_between_calls = 270 # Free plan is 500 credits/month: about 5 scans a day at 3 credits.
 max_credits_per_day = 16

@@ -125,6 +125,9 @@ class OddsSettings:
     prophetx_access_key: str = field(default='', repr=False)
     prophetx_secret_key: str = field(default='', repr=False)
     prophetx_sandbox: bool = False
+    # Auto-scans only inside these local-time windows, as minutes after midnight:
+    # ((1035, 1245),) = 5:15 PM to 8:45 PM. Empty = any time. Scan now ignores this.
+    scan_windows: tuple = ()
 
     @property
     def bookmakers(self):
@@ -180,7 +183,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
              'ev_reference', 'devig', 'fair_weights', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
              'middle_max_loss', 'middle_alerts', 'prophetx_direct', 'prophetx_access_key',
-             'prophetx_secret_key', 'prophetx_sandbox'}
+             'prophetx_secret_key', 'prophetx_sandbox', 'scan_windows'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -290,6 +293,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
         momentum_alerts=raw.get('momentum_alerts', False),
         middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False),
+        scan_windows=scan_windows(raw.get('scan_windows', [])),
         **prophetx_settings(raw, bet))
     if len(settings.bookmakers) > 20:
         raise ValueError('Keep bet_venues + signal_venues + dfs_venues to 20 or fewer')
@@ -297,6 +301,33 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         raise ValueError(f'One scan costs {settings.cost_per_cycle} credits, more than '
                          'oddsapi.max_credits_per_day')
     return settings
+
+
+WINDOW = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)-([01]?\d|2[0-3]):([0-5]\d)$')
+
+
+def scan_windows(value) -> tuple:
+    """["17:15-20:45", ...] (24-hour, this computer's time zone) -> ((start, end) minutes, ...)."""
+    if not isinstance(value, list) or len(value) > 6:
+        raise ValueError('oddsapi.scan_windows must be a list like ["17:15-20:45"]')
+    out = []
+    for text in value:
+        m = WINDOW.match(text.replace(' ', '')) if isinstance(text, str) else None
+        if not m:
+            raise ValueError('oddsapi.scan_windows: use 24-hour "HH:MM-HH:MM", like "17:15-20:45"')
+        a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+        if a >= b:
+            raise ValueError('oddsapi.scan_windows: each window must end after it starts, same day')
+        out.append((a, b))
+    return tuple(out)
+
+
+def in_window(windows, ts) -> bool:
+    if not windows:
+        return True
+    t = datetime.fromtimestamp(ts)  # Local time, like the times in config.toml.
+    minute = t.hour * 60 + t.minute
+    return any(a <= minute < b for a, b in windows)
 
 
 def prophetx_settings(raw: dict, bet) -> dict:
@@ -586,6 +617,9 @@ class OddsTracker:
             path = self.data_dir / 'oddsapi.json'
             if self.report['state'] == 'idle' and not path.exists():
                 write_status(path, self.report)
+            return []
+        if not manual and not in_window(self.settings.scan_windows, self.clock()):
+            self.report = {**self.report, 'waiting': 'outside_scan_window', 'next_call_at': None}
             return []
         cost = self.settings.cost_per_cycle
         reason = self.budget.wait_reason(cost, manual)
