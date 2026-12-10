@@ -6,6 +6,7 @@ const VENUES = {
   kalshi: {name: 'Kalshi', short: 'K', cls: 'v-kalshi', domains: ['kalshi.com']},
   polymarket_us: {name: 'Polymarket US', short: 'P', cls: 'v-poly', domains: ['polymarket.us']},
   novig: {name: 'Novig', short: 'N', cls: 'v-novig', domains: ['novig.com', 'novig.us']},
+  gemini: {name: 'Gemini', short: 'GM', cls: 'v-gemini', domains: ['gemini.com']},
   prophetx: {name: 'ProphetX', short: 'PX', cls: 'v-px', domains: ['prophetx.co']},
   fanduel: {name: 'FanDuel', short: 'FD', cls: 'v-ref', domains: []},
   draftkings: {name: 'DraftKings', short: 'DK', cls: 'v-ref', domains: []},

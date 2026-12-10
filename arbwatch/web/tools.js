@@ -4,7 +4,7 @@
 window.TOOLS = {};
 const T = {sport: 'all', side: 'both', longshots: false, player: null, stat: 'all', open: {}, books: null};
 try { T.books = JSON.parse(localStorage.getItem('aw-books') || 'null'); } catch {}
-const BET = ['kalshi', 'polymarket_us', 'novig', 'prophetx'];
+const BET = ['kalshi', 'polymarket_us', 'novig', 'prophetx', 'gemini'];
 const myBooks = () => new Set(Array.isArray(T.books) && T.books.length ? T.books : BET);
 const STATS = {points: 'Points', rebounds: 'Rebounds', assists: 'Assists', threes: 'Threes', blocks: 'Blocks', steals: 'Steals',
   points_rebounds: 'P+R', points_assists: 'P+A', rebounds_assists: 'R+A', points_rebounds_assists: 'PRA', turnovers: 'Turnovers',

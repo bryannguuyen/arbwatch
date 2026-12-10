@@ -22,6 +22,7 @@ from .models import money
 
 CENT = Decimal('0.01')
 VENUES = ('kalshi', 'polymarket_us', 'novig', 'prophetx')
+ALLOWED = VENUES + ('gemini',)  # Add "gemini" to [paper] venues to paper-trade its arbs.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS paper_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS paper_trades (
@@ -69,8 +70,8 @@ def load_settings(raw) -> PaperSettings:
         raise ValueError('paper.enabled must be true or false')
     venues = raw.get('venues', list(d.venues))
     if (not isinstance(venues, list) or not venues or len(set(venues)) != len(venues)
-            or any(v not in VENUES for v in venues)):
-        raise ValueError('paper.venues must list some of ' + ', '.join(VENUES))
+            or any(v not in ALLOWED for v in venues)):
+        raise ValueError('paper.venues must list some of ' + ', '.join(ALLOWED))
     hours = raw.get('settle_hours', d.settle_hours)
     if type(hours) not in (int, float) or not math.isfinite(hours) or not 0.5 <= hours <= 48:
         raise ValueError('paper.settle_hours must be from 0.5 to 48')

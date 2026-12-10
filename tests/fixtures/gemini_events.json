@@ -1,0 +1,183 @@
+{
+ "data": [
+  {
+   "id": "556163",
+   "title": "Michigan State vs Maryland",
+   "ticker": "NCAAM-2612100130-MSU-UMD-M",
+   "status": "active",
+   "category": "Sports",
+   "isLive": true,
+   "participants": [
+    {
+     "id": "825",
+     "name": "Maryland Terrapins",
+     "abbreviation": "UMD",
+     "side": "home"
+    },
+    {
+     "id": "698",
+     "name": "Michigan State Spartans",
+     "abbreviation": "MSU",
+     "side": "away"
+    }
+   ],
+   "startTime": "2026-12-10T01:30:00.000Z",
+   "sportsMarket": {
+    "sport": "basketball",
+    "type": "moneyline",
+    "subject": "contest",
+    "scope": {
+     "type": "full_contest"
+    },
+    "team": {
+     "symbol": "MSU",
+     "name": "Michigan State Spartans",
+     "externalIds": {
+      "sportradarId": "a41d5a05-4c11-4171-a57e-e7a1ea325a6d"
+     }
+    }
+   },
+   "termsLink": "https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_NCAA_MB_Win-Lose_Classdocx_893b1bbb-20f3-490c-81bb-650735bfb0f4.pdf",
+   "contracts": [
+    {
+     "id": "556163-1475925",
+     "label": "Michigan State",
+     "prices": {
+      "buy": {
+       "yes": "0.99",
+       "no": "0.05"
+      },
+      "sell": {
+       "yes": "0.95",
+       "no": "0.01"
+      },
+      "bestBid": "0.95",
+      "bestAsk": "0.99",
+      "lastTradePrice": "0.59"
+     },
+     "status": "active",
+     "ticker": "MSU",
+     "marketState": "open",
+     "sportsSide": "away",
+     "abbreviatedName": "MSU",
+     "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-M-MSU"
+    },
+    {
+     "id": "556163-1475926",
+     "label": "Maryland",
+     "prices": {
+      "buy": {
+       "yes": "0.05",
+       "no": "0.98"
+      },
+      "sell": {
+       "yes": "0.02",
+       "no": "0.95"
+      },
+      "bestBid": "0.02",
+      "bestAsk": "0.05",
+      "lastTradePrice": "0.15"
+     },
+     "status": "active",
+     "ticker": "UMD",
+     "marketState": "open",
+     "sportsSide": "home",
+     "abbreviatedName": "UMD",
+     "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-M-UMD"
+    }
+   ]
+  },
+  {
+   "id": "556173",
+   "title": "Utah State vs BYU",
+   "ticker": "NCAAM-2612100300-USU-BYU-M",
+   "status": "active",
+   "category": "Sports",
+   "isLive": true,
+   "participants": [
+    {
+     "id": "556",
+     "name": "BYU Cougars",
+     "abbreviation": "BYU",
+     "side": "home"
+    },
+    {
+     "id": "848",
+     "name": "Utah State Aggies",
+     "abbreviation": "USU",
+     "side": "away"
+    }
+   ],
+   "startTime": "2026-12-10T03:00:00.000Z",
+   "sportsMarket": {
+    "sport": "basketball",
+    "type": "moneyline",
+    "subject": "contest",
+    "scope": {
+     "type": "full_contest"
+    },
+    "team": {
+     "symbol": "BYU",
+     "name": "BYU Cougars",
+     "externalIds": {
+      "sportradarId": "c31455b2-8a45-4248-aa8f-ce7eab1c6b02"
+     }
+    }
+   },
+   "termsLink": "https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_NCAA_MB_Win-Lose_Classdocx_893b1bbb-20f3-490c-81bb-650735bfb0f4.pdf",
+   "contracts": [
+    {
+     "id": "556173-1475945",
+     "label": "BYU",
+     "prices": {
+      "buy": {
+       "yes": "0.62",
+       "no": "0.41"
+      },
+      "sell": {
+       "yes": "0.59",
+       "no": "0.38"
+      },
+      "bestBid": "0.59",
+      "bestAsk": "0.62",
+      "lastTradePrice": "0.66"
+     },
+     "status": "active",
+     "ticker": "BYU",
+     "marketState": "open",
+     "sportsSide": "home",
+     "abbreviatedName": "BYU",
+     "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-M-BYU"
+    },
+    {
+     "id": "556173-1475944",
+     "label": "Utah State",
+     "prices": {
+      "buy": {
+       "yes": "0.41",
+       "no": "0.62"
+      },
+      "sell": {
+       "yes": "0.38",
+       "no": "0.59"
+      },
+      "bestBid": "0.38",
+      "bestAsk": "0.41",
+      "lastTradePrice": "0.37"
+     },
+     "status": "active",
+     "ticker": "USU",
+     "marketState": "open",
+     "sportsSide": "away",
+     "abbreviatedName": "USU",
+     "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-M-USU"
+    }
+   ]
+  }
+ ],
+ "pagination": {
+  "limit": 2,
+  "offset": 0,
+  "total": 179
+ }
+}

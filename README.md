@@ -126,6 +126,15 @@ Then `python -m arbwatch odds-sports` (free, checks the key) and
 Alerts stay off until `alerts = true`. See [The Odds API feed](docs/oddsapi.md) for the
 credit budget, fee estimates and what can go wrong.
 
+**Gemini Predictions (free extra venue).** Add `"gemini"` to `bet_venues` and every scan also
+reads Gemini's public game-winner prices (NBA, college basketball, NHL, MLB) and adds them to
+the matching games. That needs no key and costs no Odds API credits, because Gemini is never
+requested from The Odds API. Fees use Gemini's taker formula (0.07 x price x (1 - price)).
+Gemini arbs show on the board and go into paper trading (add `"gemini"` to `[paper] venues`),
+but never send phone alerts: Gemini's settlement rules haven't been reviewed, and its REST
+prices carry no size. Football and three-way games stay out until their tie rules are checked.
+Each scan downloads a few MB from Gemini, since every game comes with its props attached.
+
 ## Both feeds at once: `source = "all"`
 
 `source = "all"` runs the two feeds in one tracker and sends phone alerts from both:
