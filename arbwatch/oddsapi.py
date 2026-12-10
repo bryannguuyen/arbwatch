@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 
-from . import gemini, __version__
+from . import gemini, prophetx, __version__
 from . import arbscan
 from .arbscan import FeeModel, MarketGroup, Quote
 from .models import money
@@ -119,6 +119,12 @@ class OddsSettings:
     middle_alerts: bool = False
     fees: dict = field(default_factory=lambda: dict(arbscan.DEFAULT_FEES))
     max_stake: dict = field(default_factory=dict)  # Venue -> your own Decimal stake ceiling.
+    # ProphetX's own prices (your read-only use of a ProphetX API key) replace the Odds
+    # API's ProphetX prices on matching games. Keys: config or PROPHETX_ACCESS_KEY/_SECRET_KEY.
+    prophetx_direct: bool = False
+    prophetx_access_key: str = field(default='', repr=False)
+    prophetx_secret_key: str = field(default='', repr=False)
+    prophetx_sandbox: bool = False
 
     @property
     def bookmakers(self):
@@ -173,7 +179,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'max_quote_age_seconds', 'include_live', 'alerts', 'auto_scan', 'fees', 'max_stake',
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
              'ev_reference', 'devig', 'fair_weights', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
-             'middle_max_loss', 'middle_alerts'}
+             'middle_max_loss', 'middle_alerts', 'prophetx_direct', 'prophetx_access_key',
+             'prophetx_secret_key', 'prophetx_sandbox'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -265,7 +272,8 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     middle_max_loss = money(raw.get('middle_max_loss', '0.05'))
     if not middle_max_loss.is_finite() or not Decimal(0) <= middle_max_loss <= Decimal('0.25'):
         raise ValueError('oddsapi.middle_max_loss must be from "0" to "0.25" (0.05 = 5%)')
-    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts', 'middle_alerts'):
+    for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts', 'middle_alerts',
+                 'prophetx_direct', 'prophetx_sandbox'):
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
@@ -281,13 +289,33 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
         ev_reference=reference, devig=devig, fair_weights=fair_weights, momentum_min=momentum_min,
         momentum_window_minutes=number('momentum_window_minutes', 1, 1440),
         momentum_alerts=raw.get('momentum_alerts', False),
-        middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False))
+        middle_max_loss=middle_max_loss, middle_alerts=raw.get('middle_alerts', False),
+        **prophetx_settings(raw, bet))
     if len(settings.bookmakers) > 20:
         raise ValueError('Keep bet_venues + signal_venues + dfs_venues to 20 or fewer')
     if settings.cost_per_cycle > settings.max_credits_per_day:
         raise ValueError(f'One scan costs {settings.cost_per_cycle} credits, more than '
                          'oddsapi.max_credits_per_day')
     return settings
+
+
+def prophetx_settings(raw: dict, bet) -> dict:
+    """prophetx_direct + its keys. The keys never leave this machine except to ProphetX."""
+    out = {'prophetx_direct': raw.get('prophetx_direct', False),
+           'prophetx_sandbox': raw.get('prophetx_sandbox', False)}
+    for name, env in (('prophetx_access_key', 'PROPHETX_ACCESS_KEY'), ('prophetx_secret_key', 'PROPHETX_SECRET_KEY')):
+        value = os.environ.get(env) or raw.get(name, '')
+        if not isinstance(value, str) or len(value) > 512 or (value and (
+                not value.isascii() or any(c.isspace() or ord(c) < 33 for c in value))):
+            raise ValueError(f'oddsapi.{name} must be the key text from ProphetX (no spaces)')
+        out[name] = value
+    if out['prophetx_direct']:
+        if 'prophetx' not in bet:
+            raise ValueError('oddsapi.prophetx_direct needs prophetx in bet_venues')
+        if not (out['prophetx_access_key'] and out['prophetx_secret_key']):
+            raise ValueError('oddsapi.prophetx_direct needs prophetx_access_key and prophetx_secret_key '
+                             '(or PROPHETX_ACCESS_KEY / PROPHETX_SECRET_KEY)')
+    return out
 
 
 def safe_link(venue: str, url) -> str | None:
@@ -534,10 +562,13 @@ class Budget:
 class OddsTracker:
     """One scan per allowed call window. Writes data/oddsapi.json each scan."""
 
-    def __init__(self, settings: OddsSettings, limits, data_dir: Path, client=None, clock=None, gemini_fetch=None):
+    def __init__(self, settings: OddsSettings, limits, data_dir: Path, client=None, clock=None, gemini_fetch=None,
+                 prophetx_session=None):
         self.settings, self.limits, self.data_dir = settings, limits, data_dir
         self.gemini_fetch = gemini_fetch or gemini.public_fetch
         self.gemini_stats = None
+        self.prophetx_session = prophetx_session
+        self.prophetx_stats = None
         self.clock = clock or (lambda: time.time())
         self.client = client or Client(settings.api_key)
         self.budget = Budget(data_dir / 'oddsapi-budget.json', settings, clock)
@@ -602,6 +633,8 @@ class OddsTracker:
                 errors[sport] = type(exc).__name__
         if 'gemini' in self.settings.bet_venues and events:
             self.add_gemini(events, errors)
+        if self.settings.prophetx_direct and events:
+            self.add_prophetx(events, errors)
         extra_skipped = self.extra_markets(events, errors) if self.settings.extra_markets else None
         if manual and errors and not events:
             # A failed Scan now keeps the last good scan on the board.
@@ -770,6 +803,22 @@ class OddsTracker:
             errors['gemini'] = type(exc).__name__
             self.gemini_stats = {'games_found': 0, 'games_matched': 0}
 
+    def add_prophetx(self, events, errors):
+        """Free: ProphetX's own (fresher) prices replace the Odds API's on matching games."""
+        s = self.settings
+        try:
+            session = self.prophetx_session or prophetx.session_for(
+                s.prophetx_access_key, s.prophetx_secret_key, s.prophetx_sandbox)
+            found = prophetx.fetch_games(session, [e.get('sport_key') for e in events if isinstance(e, dict)])
+            self.prophetx_stats = {'games_found': len(found),
+                                   'games_matched': prophetx.attach(events, found, self.clock())}
+        except prophetx.ProphetXError as exc:
+            errors['prophetx'] = str(exc)  # Never holds a key or token.
+            self.prophetx_stats = {'games_found': 0, 'games_matched': 0}
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            errors['prophetx'] = type(exc).__name__
+            self.prophetx_stats = {'games_found': 0, 'games_matched': 0}
+
     def evaluate(self, events, errors, now):
         s = self.settings
         try:
@@ -910,6 +959,7 @@ class OddsTracker:
             'momentum_min': str(s.momentum_min), 'previous_scan_at': prev_at or None,
             'middles': [m.payload() for m in middles[:200]], 'middle_max_loss': str(s.middle_max_loss),
             'alerts_enabled': s.alerts, 'alert_blockers': blockers, 'gemini': self.gemini_stats,
+            'prophetx_direct': self.prophetx_stats,
             'budget': self.budget.state,
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,
             'live_execution': False, 'groups': rows[:1500],  # Props add hundreds of markets.

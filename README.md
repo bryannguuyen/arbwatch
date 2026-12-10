@@ -136,6 +136,17 @@ but never send phone alerts: Gemini's settlement rules haven't been reviewed, an
 prices carry no size. Football and three-way games stay out until their tie rules are checked.
 Each scan downloads a few MB from Gemini, since every game comes with its props attached.
 
+**ProphetX direct prices (your own key, read only).** The Odds API's ProphetX prices can lag.
+Make a token in ProphetX (menu > API Integration > Create token; no approval needed), then set
+`prophetx_direct = true` with `prophetx_access_key` and `prophetx_secret_key` under `[oddsapi]`
+(or the `PROPHETX_ACCESS_KEY` / `PROPHETX_SECRET_KEY` environment variables). Each scan then
+reads ProphetX's own full-game moneylines, spreads and totals for NBA, NHL and college
+basketball and puts them in place of the Odds API's ProphetX prices on the matching games. No
+extra credits. arbwatch can only call ProphetX's login and read-only market endpoints with that
+key; it can't place, change or cancel an order. NFL stays on the Odds API's prices (ProphetX
+settles ties at a price now, not yet reviewed), and only half-point spreads and totals are used.
+Keep the keys in `config.toml` on your own computer; never commit or share them.
+
 ## Both feeds at once: `source = "all"`
 
 `source = "all"` runs the two feeds in one tracker and sends phone alerts from both:
