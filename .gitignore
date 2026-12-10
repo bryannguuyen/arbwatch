@@ -13,3 +13,6 @@ data/
 *.pem
 *.key
 .DS_Store
+
+# Replica reference screenshots of other apps: research only, never shipped
+replica/screens/

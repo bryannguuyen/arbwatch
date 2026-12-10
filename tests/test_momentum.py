@@ -68,8 +68,9 @@ class SharpReference(unittest.TestCase):
         self.assertEqual(s.reference, ('novig', 'fanduel'))
         self.assertEqual((s.momentum_min, s.momentum_alerts, s.momentum_window_minutes),
                          (D('0.04'), True, 45.0))
-        self.assertEqual(load_settings({'api_key': KEY}, required=True).reference, ('fanduel', 'draftkings'))
-        for bad in ({'ev_reference': ['betmgm']}, {'momentum_min': '0'}, {'momentum_alerts': 1},
+        self.assertEqual(load_settings({'api_key': KEY}, required=True).reference,
+                         ('fanduel', 'draftkings', 'pinnacle', 'betonlineag'))
+        for bad in ({'ev_reference': ['bovada']}, {'momentum_min': '0'}, {'momentum_alerts': 1},
                     {'momentum_window_minutes': 0}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 load_settings({'api_key': KEY, **bad}, required=True)

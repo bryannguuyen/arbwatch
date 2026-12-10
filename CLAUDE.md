@@ -24,6 +24,14 @@ that opens this folder (Mac or cloud). Use them like this:
 - **grill** (`/grill:roast`): before merging a large PR, especially anything that
   touches alerts, staking or venue links.
 - **humanizer**: README, docs and ntfy alert wording should read plainly.
+- **Replica** (11 skills in `.claude/skills/replica-*`, MIT, from
+  Jakeschincariol/replica-skill; also in `~/.claude/skills/` on Bryan's Mac): the
+  loop for copying a betting tool's features (Upside, OddsJam, PickTheOdds...).
+  Order: recon -> architect -> design -> build -> backend -> test -> diff ->
+  entrepreneur -> brand -> launch -> deploy. Plans live in `replica/`
+  (`replica/screens/` holds reference screenshots and stays out of git). Keep
+  arbwatch's own stack (stdlib Python + SQLite, zero deps); auth, payments,
+  launch and public deploy don't apply to a personal, local tool.
 
 Not used here: OmniRoute (arbwatch makes no LLM calls), caveman (Bryan wants
 thorough explanations), Perplexity API (paid; use Firecrawl for web research).

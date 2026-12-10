@@ -205,10 +205,13 @@ class ArbBoardTests(unittest.TestCase):
         code, body = get('/')
         self.assertEqual(code, 200); self.assertIn(b'board.js', body)
         self.assertIn(b'Market overview', get('/classic')[1])
-        for asset in ('/board.js', '/board.css', '/tools.js'):
+        for asset in ('/board.js', '/board.css', '/tools.js', '/slips.js'):
             self.assertEqual(get(asset)[0], 200)
         code, body = get('/api/odds')
         self.assertEqual(code, 200); self.assertNotIn(b'secretkey123', body)
+        code, body = get('/v4/sports')  # Local Odds-API-style feed.
+        self.assertEqual(code, 200); self.assertIn(b'basketball_nba', body)
+        self.assertEqual(get('/v4/historical/sports/basketball_nba/odds')[0], 422)
 
     def test_scan_now_runs_one_manual_scan(self):
         app = Application(self.cfg)
@@ -222,7 +225,7 @@ class ArbBoardTests(unittest.TestCase):
                 self.report = {'arbs_found': 1, 'markets_received': 4, 'errors': {}, 'budget': {'remaining': 470}}
         result = app.scan_now(Fake)
         self.assertEqual(calls, [True])
-        self.assertEqual(result, {'ok': True, 'arbs_found': 1, 'paper_trades': 0, 'markets': 4, 'alerts_sent': 0, 'errors': {}, 'credits_left': 470})
+        self.assertEqual(result, {'ok': True, 'line_alerts_sent': 0, 'arbs_found': 1, 'paper_trades': 0, 'markets': 4, 'alerts_sent': 0, 'errors': {}, 'credits_left': 470})
         class Waiting(Fake):
             def poll(self, manual=False):
                 self.report = {'waiting': 'daily_credit_cap'}

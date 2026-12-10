@@ -28,6 +28,7 @@ class Config:
     live: LiveSettings = LiveSettings()
     oddsapi: OddsSettings = OddsSettings()
     paper: PaperSettings = PaperSettings()
+    quiet_hours: str = ""  # "23:00-08:00": hold phone alerts (board still shows them).
 
 
 def load(path: str | Path) -> Config:
@@ -107,9 +108,12 @@ def load(path: str | Path) -> Config:
         if (parsed.scheme != "https" or not parsed.hostname or not parsed.path.strip("/")
                 or parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise ValueError("ntfy_url must be an HTTPS topic URL without credentials or query")
+    quiet = n.get("quiet_hours", "")
+    from .linewatch import parse_quiet
+    parse_quiet(quiet)
     odds = load_odds(raw.get('oddsapi', {}), required=source in ('oddsapi', 'all'))
     return Config(path, role, source,
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})))
+                  cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})), quiet)

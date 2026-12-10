@@ -473,20 +473,27 @@ def devig(probs: dict, method: str = 'multiplicative') -> dict | None:
 
 
 def fair_probabilities(group: MarketGroup, venues, now: float, max_age: float,
-                       method: str = 'multiplicative') -> dict | None:
-    """No-vig consensus from signal books (e.g. FanDuel, DraftKings), averaged per book."""
+                       method: str = 'multiplicative', weights: dict | None = None) -> dict | None:
+    """No-vig consensus from reference books (e.g. FanDuel, DraftKings), averaged per book.
+    weights (venue -> number) tilts the average toward sharper books, like Upside's
+    custom fair-odds weights; a venue not listed counts 1, a weight of 0 drops it."""
     if method not in DEVIG_METHODS:
         raise ValueError(f'unknown devig method {method!r}; use one of {", ".join(DEVIG_METHODS)}')
+    weights = weights or {}
     per_book = {}
     for q in group.quotes:
         if q.venue in venues and -5 <= now - q.observed_at <= max_age:
             per_book.setdefault(q.venue, {})[q.outcome] = 1 / q.odds
-    complete = [p for p in per_book.values() if set(p) == set(group.outcomes)]
-    fairs = [devig(p, method) for p in complete]
+    complete = [(Decimal(weights.get(v, 1)), devig(p, method)) for v, p in per_book.items()
+                if set(p) == set(group.outcomes)]
     # Fail closed: one book that can't be devigged drops the whole fair price.
-    if not fairs or any(f is None for f in fairs):
+    if any(f is None for _, f in complete):
         return None
-    return {o: sum((f[o] / len(fairs) for f in fairs), Decimal(0)) for o in group.outcomes}
+    complete = [(w, f) for w, f in complete if w > 0]
+    total = sum((w for w, _ in complete), Decimal(0))
+    if not complete or total <= 0:
+        return None
+    return {o: sum((w * f[o] / total for w, f in complete), Decimal(0)) for o in group.outcomes}
 
 
 def parse_limit(value) -> Decimal | None:

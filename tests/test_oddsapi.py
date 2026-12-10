@@ -60,7 +60,7 @@ class FakeClient:
 
 class Groups(unittest.TestCase):
     def setUp(self):
-        self.found, self.skipped = groups(events(), OddsSettings(markets=('h2h', 'spreads', 'totals')))
+        self.found, self.skipped = groups(events(), OddsSettings(markets=('h2h', 'spreads', 'totals'), signal_venues=('fanduel', 'draftkings')))
 
     def test_ignores_books_not_requested(self):
         venues = {q.venue for g in self.found for q in g.quotes}
@@ -180,8 +180,19 @@ class Settings(unittest.TestCase):
         s = load_settings({'api_key': KEY}, required=True)
         self.assertEqual(s.cost_per_cycle, 3)
         self.assertEqual(load_settings({'api_key': KEY, 'sports': ['upcoming']}, required=True).cost_per_cycle, 1)
-        self.assertEqual(s.bookmakers, ('kalshi', 'polymarket_us', 'novig', 'prophetx', 'fanduel', 'draftkings',
-                                        'prizepicks', 'underdog', 'pick6', 'parlayplay'))
+        # Game lines: exchanges + sharp comparison books (pick'em apps have no game lines).
+        self.assertEqual(s.line_bookmakers, ('kalshi', 'polymarket_us', 'novig', 'prophetx', 'fanduel', 'draftkings',
+                                             'pinnacle', 'betonlineag'))
+        # Props: exchanges + pick'em apps + as many comparison books as fit in 10 (sharpest first).
+        self.assertEqual(s.prop_bookmakers, ('kalshi', 'polymarket_us', 'novig', 'prophetx',
+                                             'prizepicks', 'underdog', 'pick6', 'parlayplay', 'fanduel', 'draftkings'))
+        self.assertEqual(s.book_groups, 1)
+        # With no pick'em apps every comparison book fits in prop calls too.
+        lean = load_settings({'api_key': KEY, 'dfs_venues': []}, required=True)
+        self.assertEqual(len(lean.prop_bookmakers), 8)
+        # Past 10 line books, game-line calls cost double.
+        big = load_settings({'api_key': KEY, 'signal_venues': ['a%d' % i for i in range(1, 8)]}, required=True)
+        self.assertEqual(big.cost_per_sport, 2)
         self.assertEqual(s.book_groups, 1)
 
     def test_key_hidden_from_repr(self):
@@ -201,7 +212,7 @@ class Settings(unittest.TestCase):
             {'bet_venues': ['fanduel']},  # Not legal to bet in California.
             {'bet_venues': ['kalshi'], 'signal_venues': ['kalshi']},
             {'markets': ['player_points']},
-            {'signal_venues': ['a%d' % i for i in range(1, 14)]}, {'dfs_venues': ['betr']},
+            {'signal_venues': ['a%d' % i for i in range(1, 18)]}, {'dfs_venues': ['betr']},
             {'sports': ['upcoming'] * 2},
             {'max_credits_per_day': 1, 'markets': ['h2h', 'totals']},
             {'fees': {'betmgm': '0.1'}},
@@ -292,7 +303,7 @@ class Tracking(unittest.TestCase):
         self.assertEqual(report['groups'][0]['title'], 'Los Angeles Lakers @ Boston Celtics')
         _, params = client.calls[0]
         self.assertEqual(params['bookmakers'], 'kalshi,polymarket_us,novig,prophetx,fanduel,draftkings,'
-                                               'prizepicks,underdog,pick6,parlayplay')
+                                               'pinnacle,betonlineag')
         self.assertNotIn(KEY, (self.data / 'oddsapi.json').read_text())
         # Every quote is saved for the dashboard's odds-by-venue table; only bet venues keep links.
         top = report['groups'][0]

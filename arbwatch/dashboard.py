@@ -95,12 +95,28 @@ class Application:
                              'min_credits_left': o.min_credits_left,
                              'key_configured': bool(o.api_key)})
         report.pop('api_key', None)
+        if self.cfg.source == 'all':
+            report = self.live_prices(report, o, now)
         return {'now': now, 'version': __version__, 'report': report,
                 'budget': report.get('budget') or {k: budget.get(k) for k in
                           ('day', 'credits_today', 'last_call_at', 'remaining', 'used')},
                 'tracker': {'state': status.get('state'),
                             'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
                 'settings': settings}
+
+    def live_prices(self, report, o, now):
+        """Newer Kalshi/Polymarket US/Novig moneylines from the direct feed (display only)."""
+        from decimal import Decimal
+        from .oddsfeed import overlay_live
+        fees = o.scan_settings().fees if o is not None else {}
+
+        def fee_odds(venue, price):
+            fee = fees.get(venue)
+            return None if fee is None else round(fee.effective_odds(Decimal(str(price)), False), 4)
+        try:
+            return overlay_live(report, read_json(self.cfg.data_dir / 'live.json'), now, fee_odds)
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            return report
 
     def paper(self, action, *args):
         """Paper trading ledger (fake money). action: summary, csv, record, reset."""
@@ -155,7 +171,12 @@ class Application:
             r = tracker.report
             paper_new = self.paper('record', getattr(tracker, 'paper_candidates', []))
             self.track_closing(r.get('groups'))
-            return {'ok': True, 'arbs_found': r.get('arbs_found', 0),
+            try:
+                from .linewatch import notify_hits
+                watch_sent = notify_hits(self.cfg, r.get('groups') or [])
+            except (OSError, ValueError, ArithmeticError, TypeError, KeyError):
+                watch_sent = 0
+            return {'ok': True, 'line_alerts_sent': watch_sent, 'arbs_found': r.get('arbs_found', 0),
                     'paper_trades': len(paper_new) if isinstance(paper_new, list) else 0, 'markets': r.get('markets_received', 0),
                     'alerts_sent': self.alert(arbs),
                     'errors': r.get('errors', {}), 'credits_left': (r.get('budget') or {}).get('remaining')}
@@ -174,6 +195,10 @@ class Application:
             for row_id, payload in store.record(arbs, time.time(), self.cfg.cooldown_seconds,
                                                 self.cfg.improvement, deactivate_missing=False):
                 now = time.time()
+                from .linewatch import is_quiet
+                if is_quiet(getattr(self.cfg, 'quiet_hours', '')):
+                    store.delivery(row_id, 'quiet_hours')
+                    continue
                 if not all(-5 <= now - at <= payload['max_age_seconds'] for at in payload['leg_observed_at']):
                     store.delivery(row_id, 'expired')
                     continue
@@ -351,17 +376,29 @@ def make_server(cfg, port=8765, tracker_factory=None):
             try:
                 pages = {'/': 'board.html' if app.cfg.source in ('oddsapi', 'all') else 'index.html',
                          '/board': 'board.html', '/classic': 'index.html'}
-                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js'):
+                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js', '/replica.js', '/slips.js'):
                     name = pages.get(path.path) or path.path[1:]
                     mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
                             'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]
                     return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
+                if path.path.startswith('/v4/'):
+                    from .oddsfeed import api as feed_api
+                    code, body = feed_api(app.cfg.data_dir, path.path, params, time.time())
+                    return self.send_data(body, code)
                 if path.path == '/api/health':
                     result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
                 elif path.path == '/api/session':
                     result = {'csrf': app.csrf}
                 elif path.path == '/api/odds':
                     result = app.odds()
+                elif path.path == '/api/lines':
+                    from .linewatch import line_history
+                    gid = params.get('gid', [''])[0][:64]
+                    result = {'gid': gid, 'sides': line_history(app.cfg.data_dir / 'lines.db', gid) if gid.isalnum() else {}}
+                elif path.path == '/api/watches':
+                    from .linewatch import load_watches
+                    result = {'watches': load_watches(app.cfg.data_dir / 'watches.json'),
+                              'quiet_hours': getattr(app.cfg, 'quiet_hours', '')}
                 elif path.path == '/api/paper':
                     result = app.paper('summary')
                 elif path.path == '/api/paper.csv':
@@ -413,6 +450,15 @@ def make_server(cfg, port=8765, tracker_factory=None):
                     result = app.scan_now(getattr(app, 'tracker_factory', None))
                 elif path == '/api/whales':
                     result = app.whales(raw)
+                elif path == '/api/watches':
+                    from .linewatch import add_watch
+                    try:
+                        result = {'ok': True, 'watch': add_watch(app.cfg.data_dir / 'watches.json', raw)}
+                    except ValueError as exc:
+                        return self.send_data({'error': str(exc)}, 400)
+                elif path.startswith('/api/watches/') and path.endswith('/remove'):
+                    from .linewatch import remove_watch
+                    result = {'ok': remove_watch(app.cfg.data_dir / 'watches.json', path.split('/')[3][:32])}
                 elif path == '/api/paper/reset':
                     result = app.paper('reset', raw)
                 elif path == '/api/paper/rebalance':

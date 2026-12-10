@@ -27,15 +27,16 @@ class Paper_(unittest.TestCase):
         self.addCleanup(b.close)
         return b
 
-    def test_sizes_to_five_percent_and_locks_cash(self):
+    def test_takes_the_arb_at_its_own_size_and_locks_cash(self):
         b = self.book()
         r = b.record([arb()], NOW)
         self.assertEqual(r[0]['status'], 'open')
         s = b.summary(NOW)
         self.assertEqual(s['bankroll'], '4000.00')
         t = s['trades'][0]
-        self.assertLessEqual(D(t['cost']), D('200'))  # 5% of $4,000
-        self.assertGreater(D(t['cost']), D('190'))
+        # No share-of-bankroll cap by default: the arb's planned size ($100 max_cost).
+        self.assertLessEqual(D(t['cost']), D('100'))
+        self.assertGreater(D(t['cost']), D('99'))
         self.assertEqual(D(s['venues']['kalshi']['locked']) + D(s['venues']['kalshi']['cash']), D('1000'))
         self.assertEqual(s['counts']['open'], 1)
 
@@ -54,6 +55,18 @@ class Paper_(unittest.TestCase):
         self.assertLess(D(b.record([arb(limit=D('30'))], NOW)[0]['cost']), D('60'))
         b2 = self.book(venues=('kalshi', 'polymarket_us'))  # No Novig account.
         self.assertEqual(b2.record([arb()], NOW)[0]['status'], 'skipped')
+
+    def test_small_arbs_are_taken(self):
+        b = self.book()
+        r = b.record([arb(limit=D('5'))], NOW)[0]  # Kalshi only has $5 at this price.
+        self.assertEqual(r['status'], 'open')
+        self.assertLess(D(r['cost']), D('20'))
+
+    def test_old_caps_still_work_when_set(self):
+        b = self.book(max_stake_pct=D('0.01'), min_stake=D('20'))
+        self.assertEqual(b.record([arb()], NOW)[0]['status'], 'open')  # 1% of $4,000 = $40
+        self.assertLessEqual(D(b.summary(NOW)['trades'][0]['cost']), D('40'))
+        self.assertEqual(b.record([arb('g2', limit=D('5'))], NOW)[0]['status'], 'skipped')
 
     def test_runs_out_of_cash(self):
         b = self.book(bankroll=D('400'), max_stake_pct=D('1'), min_stake=D('20'))
