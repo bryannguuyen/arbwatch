@@ -5,8 +5,8 @@ your ProphetX access key + secret key (made in the app: menu > API Integration >
 token), reads the full-game moneylines, spreads and totals for the leagues you scan, and
 puts them in place of the Odds API's ProphetX prices on the matching games. No credits.
 
-This module can only call the five endpoints in ALLOWED: log in, refresh, list tournaments,
-list games, read markets. It has no way to place, change or cancel an order.
+This module can only call the six endpoints in ALLOWED: log in, refresh, list tournaments,
+list games, read markets, read your cash balance. It has no way to place, change or cancel an order.
 
 Fail closed: two-team games only; NBA, NHL and NCAAB only (NFL ties settle at a price
 under ProphetX's Dec 2026 rule, unreviewed here); .5 spreads and totals only (whole lines
@@ -28,7 +28,8 @@ from .gemini import norm, parse_time, MATCH_WINDOW
 PRODUCTION = 'https://cash.api.prophetx.co/partner'
 SANDBOX = 'https://api.sandbox.prophetx.dev/partner'
 ALLOWED = {('POST', '/auth/login'), ('POST', '/auth/refresh'), ('GET', '/mm/get_tournaments'),
-           ('GET', '/mm/get_sport_events'), ('GET', '/v4/mm/get_multiple_markets')}
+           ('GET', '/mm/get_sport_events'), ('GET', '/v4/mm/get_multiple_markets'),
+           ('GET', '/v4/mm/get_balance')}
 MAX_BYTES = 5_000_000
 TOKEN_LIFE = 8 * 60  # Access tokens last 10 minutes; refresh a little early.
 BATCH = 50  # get_multiple_markets takes up to 50 event ids.

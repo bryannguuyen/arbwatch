@@ -84,6 +84,19 @@ settle_hours = 3       # Odds API arbs settle this long after game start
 rebalance_days = 7     # even out paper cash across apps this often (0 = never)
 daily_summary_hour = 22 # local hour for a once-a-day phone summary while `run` goes (-1 = off)
 
+[keys] # Optional. Your own venue API keys, for `python -m arbwatch keys` (read only: checks the key, shows cash).
+# This file stays on your computer (config.toml is never uploaded). Never paste keys into chat.
+# kalshi_key_id = ""            # kalshi.com > Account & security > API keys
+# kalshi_private_key_file = "~/arbwatch/data/keys/kalshi.pem"  # the .pem Kalshi downloads (Ed25519 or RSA)
+# polymarket_key_id = ""        # polymarket.us/developer
+# polymarket_secret_key = ""    # base64 secret shown once when you make the key
+# novig_key_id = ""             # the key's UUID from Novig
+# novig_private_key_file = "~/arbwatch/data/keys/novig-ed25519.pem"  # made by `keys --new-novig`
+# novig_env = "paper"           # "paper" (play money, api.paper.novig.com) or "production"
+# gemini_api_key = ""           # exchange.gemini.com/settings/api (Auditor or Trader role)
+# gemini_api_secret = ""
+# ProphetX keys live in [oddsapi] (prophetx_access_key / prophetx_secret_key).
+
 [notifications]
 ntfy_url = "" # HTTPS private-topic URL, e.g. https://ntfy.sh/YOUR_PRIVATE_TOPIC
 token_env = "ARBWATCH_NTFY_TOKEN"

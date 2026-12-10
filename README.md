@@ -462,6 +462,27 @@ Delivery failures are recorded, and old alerts are not retried. Quote freshness
 is checked again before sending. ntfy click/actions behavior follows its
 [publishing documentation](https://docs.ntfy.sh/publish/#action-buttons).
 
+## Venue API keys (read only)
+
+`python -m arbwatch keys` checks each venue key you put in the `[keys]` table of
+`config.toml` (ProphetX keys stay in `[oddsapi]`). It signs one read-only request per
+venue and prints whether the key works and the cash in that account:
+
+```
+Kalshi         OK, $412.30 cash
+Polymarket US  not set up
+Novig          OK, key works (balance needs a management key)
+Gemini         FAILED: /v1/balances: HTTP 401 (key id, key file or Mac clock is off)
+ProphetX       OK, $250.00 cash
+```
+
+- Signing is built in (Ed25519, RSA-PSS, HMAC-SHA384) with no extra packages.
+- Novig needs you to supply a public key: `python -m arbwatch keys --new-novig` makes an
+  Ed25519 keypair, saves the private half to `data/keys/novig-ed25519.pem` (owner-only
+  permissions) and prints the public half to paste into Novig.
+- The clients can only reach balance, echo and login routes. They cannot place, change
+  or cancel an order, or move money. Order placement is a later, separate step.
+
 ## Developing exchange integrations
 
 Target venues: Kalshi, Polymarket US, ProphetX, Novig, FanDuel Predicts, and
