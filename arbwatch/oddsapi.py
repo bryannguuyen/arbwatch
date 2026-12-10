@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 
-from . import __version__
+from . import gemini, __version__
 from . import arbscan
 from .arbscan import FeeModel, MarketGroup, Quote
 from .models import money
@@ -49,7 +49,10 @@ LINK_DOMAINS = {
     'novig': ('novig.com', 'novig.us'), 'prophetx': ('prophetx.co',),
     'fanduel': ('fanduel.com',), 'draftkings': ('draftkings.com',),
 }
-VENUE_NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
+# Bet venues read straight from the venue, never requested from The Odds API (no credits).
+DIRECT_VENUES = ('gemini',)
+DEFAULT_BET_VENUES = ('kalshi', 'polymarket_us', 'novig', 'prophetx')
+VENUE_NAMES = {'gemini': 'Gemini', 'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
                'prophetx': 'ProphetX', 'fanduel': 'FanDuel', 'draftkings': 'DraftKings',
                'pinnacle': 'Pinnacle', 'betmgm': 'BetMGM', 'betrivers': 'BetRivers',
                'espnbet': 'theScore Bet', 'williamhill_us': 'Caesars', 'fanatics': 'Fanatics',
@@ -70,7 +73,7 @@ class OddsSettings:
     # CA exchanges price these best. Each costs 1 credit per scan, only when it has games.
     sports: tuple[str, ...] = ('basketball_nba', 'icehockey_nhl', 'americanfootball_nfl')
     markets: tuple[str, ...] = ('h2h',)
-    bet_venues: tuple[str, ...] = arbscan.BET_VENUES
+    bet_venues: tuple[str, ...] = DEFAULT_BET_VENUES
     # Comparison books (not legal to bet in CA; never a bet leg), sharpest first: Upside's
     # CLV study ranks FanDuel then DraftKings top among sportsbooks; OddsJam and most sharp
     # bettors devig against Pinnacle and BetOnline. Soft books that limit winners (BetMGM,
@@ -122,15 +125,20 @@ class OddsSettings:
         return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues, *self.dfs_venues)))
 
     @property
+    def api_bet_venues(self):
+        """Bet venues The Odds API carries (Gemini is read directly, for free)."""
+        return tuple(v for v in self.bet_venues if v not in DIRECT_VENUES)
+
+    @property
     def line_bookmakers(self):
         """Game-line calls: pick'em apps have no game lines, so they are left out."""
-        return tuple(dict.fromkeys((*self.bet_venues, *self.signal_venues)))
+        return tuple(dict.fromkeys((*self.api_bet_venues, *self.signal_venues)))
 
     @property
     def prop_bookmakers(self):
         """Prop calls: bet venues + pick'em apps, then comparison books (sharpest first)
         until the 10-book credit group is full. More books than that never cost extra here."""
-        base = tuple(dict.fromkeys((*self.bet_venues, *self.dfs_venues)))
+        base = tuple(dict.fromkeys((*self.api_bet_venues, *self.dfs_venues)))
         room = max(0, math.ceil(len(base) / 10) * 10 - len(base))
         signal = [v for v in self.signal_venues if v not in base]
         return base + tuple(signal[:room])
@@ -198,7 +206,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     bet = keys('bet_venues', defaults.bet_venues, BOOK_KEY)
     if set(bet) - set(arbscan.BET_VENUES):
         # FanDuel/DraftKings sportsbooks are not legal in California.
-        raise ValueError('oddsapi.bet_venues may only list kalshi, polymarket_us, novig, prophetx')
+        raise ValueError('oddsapi.bet_venues may only list kalshi, polymarket_us, novig, prophetx, gemini')
     signal = keys('signal_venues', defaults.signal_venues, BOOK_KEY, allow_empty=True)
     if set(bet) & set(signal):
         raise ValueError('A venue cannot be both a bet venue and a signal venue')
@@ -526,8 +534,10 @@ class Budget:
 class OddsTracker:
     """One scan per allowed call window. Writes data/oddsapi.json each scan."""
 
-    def __init__(self, settings: OddsSettings, limits, data_dir: Path, client=None, clock=None):
+    def __init__(self, settings: OddsSettings, limits, data_dir: Path, client=None, clock=None, gemini_fetch=None):
         self.settings, self.limits, self.data_dir = settings, limits, data_dir
+        self.gemini_fetch = gemini_fetch or gemini.public_fetch
+        self.gemini_stats = None
         self.clock = clock or (lambda: time.time())
         self.client = client or Client(settings.api_key)
         self.budget = Budget(data_dir / 'oddsapi-budget.json', settings, clock)
@@ -590,6 +600,8 @@ class OddsTracker:
                 self.budget.spend(self.settings.cost_per_sport, {})
             except (ValueError, TypeError) as exc:
                 errors[sport] = type(exc).__name__
+        if 'gemini' in self.settings.bet_venues and events:
+            self.add_gemini(events, errors)
         extra_skipped = self.extra_markets(events, errors) if self.settings.extra_markets else None
         if manual and errors and not events:
             # A failed Scan now keeps the last good scan on the board.
@@ -749,6 +761,15 @@ class OddsTracker:
         except (OSError, ValueError):
             pass  # Momentum is best effort; never break a scan over it.
 
+    def add_gemini(self, events, errors):
+        """Free: Gemini's public game-winner prices join the matching games as a book."""
+        try:
+            found = gemini.fetch_games(self.gemini_fetch, [e.get('sport_key') for e in events if isinstance(e, dict)])
+            self.gemini_stats = {'games_found': len(found), 'games_matched': gemini.attach(events, found, self.clock())}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            errors['gemini'] = type(exc).__name__
+            self.gemini_stats = {'games_found': 0, 'games_matched': 0}
+
     def evaluate(self, events, errors, now):
         s = self.settings
         try:
@@ -770,11 +791,15 @@ class OddsTracker:
             block = arbscan.blockers(g, scan, now)
             if arb is not None and not ok:
                 block.append('below_min_profit_or_roi')
+            # Gemini's settlement rules aren't reviewed yet: shown and paper-traded, never alerted.
+            gem = arb is not None and any(leg.quote.venue == 'gemini' for leg in arb.legs)
+            if gem:
+                block.append('gemini_rules_unreviewed')
             if ok and not s.alerts:
                 block.append('oddsapi_alerts_disabled')
             if ok:
                 self.paper_candidates.append(arb)
-            if ok and s.alerts:
+            if ok and s.alerts and not gem:
                 arbs.append(arb)
             ref, age = s.reference, s.max_quote_age_seconds
             fair = arbscan.fair_probabilities(g, ref, now, age, s.devig, s.fair_weights)
@@ -793,7 +818,7 @@ class OddsTracker:
                 evs = arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min,
                                       reference=ref)
             if s.alerts and s.ev_alerts:
-                arbs.extend(evs)
+                arbs.extend(b for b in evs if b.quote.venue != 'gemini')
             # Momentum: sharp (signal) books only, compared with the last scan.
             gid = arbscan.group_id(g)
             sharp = arbscan.fair_probabilities(g, s.signal_venues, now, age)
@@ -884,7 +909,7 @@ class OddsTracker:
             'momentum_found': sum(len(r['momentum']) for r in rows),
             'momentum_min': str(s.momentum_min), 'previous_scan_at': prev_at or None,
             'middles': [m.payload() for m in middles[:200]], 'middle_max_loss': str(s.middle_max_loss),
-            'alerts_enabled': s.alerts, 'alert_blockers': blockers,
+            'alerts_enabled': s.alerts, 'alert_blockers': blockers, 'gemini': self.gemini_stats,
             'budget': self.budget.state,
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,
             'live_execution': False, 'groups': rows[:1500],  # Props add hundreds of markets.

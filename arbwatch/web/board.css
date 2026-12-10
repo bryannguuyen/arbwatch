@@ -67,7 +67,7 @@ body[data-view="panel"].has-detail .body{grid-template-columns:minmax(0,1fr) min
 .go:hover{filter:brightness(1.1)}.go.off{background:var(--line);color:var(--dim);font-weight:500}
 .lim{grid-column:1/-1;font-size:11px;color:var(--warm)}
 .vchip{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 4px;border-radius:7px;font-size:11px;font-weight:800;letter-spacing:-.02em}
-.v-kalshi{background:#0f3d2c;color:#4be3a3}.v-poly{background:#13305a;color:#7fb8ff}.v-novig{background:#2e1f52;color:#b99bff}.v-px{background:#4a2712;color:#ffab70}.v-ref{background:#222c38;color:#93a3b8}
+.v-kalshi{background:#0f3d2c;color:#4be3a3}.v-poly{background:#13305a;color:#7fb8ff}.v-novig{background:#2e1f52;color:#b99bff}.v-px{background:#4a2712;color:#ffab70}.v-gemini{background:#0e3a44;color:#6fe0f0}.v-ref{background:#222c38;color:#93a3b8}
 .detail{position:sticky;top:12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;max-height:calc(100vh - 24px);overflow:auto}
 .detail:empty{display:none}
 .close{float:right;background:none;border:0;color:var(--sub);font-size:20px;cursor:pointer;line-height:1}

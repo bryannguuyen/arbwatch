@@ -51,7 +51,8 @@ class Response:
 def get_public(url: str) -> Response:
     """One bounded GET, no retries, redirects, credentials, or cached fallback."""
     parsed = urlsplit(url)
-    bases = (*BASES.values(), 'https://gateway.polymarket.us/v2', NOVIG_BASE)
+    bases = (*BASES.values(), 'https://gateway.polymarket.us/v2', NOVIG_BASE,
+             'https://api.gemini.com/v1/prediction-markets')
     if (not any(url.startswith(base + '/') for base in bases)
             or parsed.username or parsed.password or parsed.fragment
             or any(c.isspace() or ord(c) < 32 for c in url)):

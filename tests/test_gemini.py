@@ -1,0 +1,110 @@
+"""Gemini Predictions game winners as a free extra bet venue on Odds API scans."""
+from decimal import Decimal
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from arbwatch import gemini
+from arbwatch.engine import Limits
+from arbwatch.oddsapi import OddsSettings, OddsTracker, load_settings
+
+from test_oddsapi import KEY, NOW, FakeClient
+
+FIXTURE = json.loads((Path(__file__).parent / 'fixtures' / 'gemini_events.json').read_text())
+T = '2026-12-09T18:00:00Z'
+
+
+def odds_event(eid, home, away, start, prices):
+    return {'id': eid, 'sport_key': 'basketball_ncaab', 'commence_time': start, 'home_team': home, 'away_team': away,
+            'bookmakers': [{'key': 'kalshi', 'last_update': T, 'markets': [{'key': 'h2h', 'last_update': T, 'outcomes': [
+                {'name': home, 'price': prices[0]}, {'name': away, 'price': prices[1]}]}]}]}
+
+
+class Parse(unittest.TestCase):
+    def test_game_winners_become_best_asks(self):
+        games = gemini.games(FIXTURE)
+        self.assertEqual(len(games), 2)
+        byu = next(g for g in games if g['home'] == 'BYU Cougars')
+        self.assertEqual(byu['away'], 'Utah State Aggies')
+        # Backing BYU: buy BYU Yes at 0.62 or Utah State No at 0.62, whichever is cheaper.
+        self.assertEqual(byu['asks'], {'BYU Cougars': Decimal('0.62'), 'Utah State Aggies': Decimal('0.41')})
+        self.assertEqual(byu['start'], gemini.parse_time('2026-12-10T03:00:00.000Z'))
+
+    def test_cheaper_side_wins(self):
+        data = json.loads(json.dumps(FIXTURE))
+        utah = next(e for e in data['data'] if e['title'].startswith('Utah'))
+        utah['contracts'][1]['prices']['buy']['no'] = '0.58'  # Utah State No = backing BYU.
+        byu = next(g for g in gemini.games(data) if g['home'] == 'BYU Cougars')
+        self.assertEqual(byu['asks']['BYU Cougars'], Decimal('0.58'))
+
+    def test_bad_or_closed_rows_are_skipped(self):
+        data = json.loads(json.dumps(FIXTURE))
+        data['data'][0]['contracts'][0]['marketState'] = 'closed'
+        data['data'][1]['sportsMarket']['sport'] = 'american_football'  # Tie rules unreviewed.
+        self.assertEqual(gemini.games(data), [])
+        data = json.loads(json.dumps(FIXTURE))
+        data['data'][1]['contracts'].append(dict(data['data'][1]['contracts'][0], sportsSide='draw'))
+        self.assertEqual([g['home'] for g in gemini.games(data)], ['Maryland Terrapins'])  # Three-way: out.
+
+
+class Attach(unittest.TestCase):
+    def test_adds_a_gemini_book_to_the_matching_game(self):
+        events = [odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('1.5', '2.6')),
+                  odds_event('e2', 'Duke Blue Devils', 'UNC Tar Heels', '2026-12-10T03:00:00Z', ('1.5', '2.6'))]
+        n = gemini.attach(events, gemini.games(FIXTURE), NOW)
+        self.assertEqual(n, 1)
+        book = events[0]['bookmakers'][-1]
+        self.assertEqual(book['key'], 'gemini')
+        prices = {o['name']: Decimal(o['price']) for o in book['markets'][0]['outcomes']}
+        self.assertAlmostEqual(prices['BYU Cougars'], 1 / Decimal('0.62'), places=6)
+        self.assertEqual(len(events[1]['bookmakers']), 1)
+
+    def test_start_time_must_be_close(self):
+        events = [odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-11T03:00:00Z', ('1.5', '2.6'))]
+        self.assertEqual(gemini.attach(events, gemini.games(FIXTURE), NOW), 0)
+
+
+class Tracking(unittest.TestCase):
+    def scan(self, bet, fetch):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        events = [odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('2.00', '2.00'))]
+        s = OddsSettings(api_key=KEY, sports=('basketball_ncaab',), bet_venues=bet, signal_venues=(),
+                         max_quote_age_seconds=600, include_live=True, alerts=True)
+        client = FakeClient(events)
+        client.games = {'basketball_ncaab': events}
+        t = OddsTracker(s, Limits(min_profit=Decimal('0.01')), Path(d.name), client, clock=lambda: NOW, gemini_fetch=fetch)
+        return t, client, t.poll(manual=True)
+
+    def test_gemini_never_goes_to_the_odds_api_and_costs_no_credits(self):
+        s = load_settings({'api_key': KEY, 'bet_venues': ['kalshi', 'gemini']}, required=True)
+        self.assertEqual(s.line_bookmakers[:1], ('kalshi',))
+        self.assertNotIn('gemini', s.line_bookmakers + s.prop_bookmakers)
+        self.assertEqual(s.cost_per_sport, load_settings({'api_key': KEY, 'bet_venues': ['kalshi']}, required=True).cost_per_sport)
+
+    def test_arb_with_gemini_is_found_but_never_alerts(self):
+        calls = []
+        t, client, alerts = self.scan(('kalshi', 'gemini'), lambda url: calls.append(url) or FIXTURE)
+        self.assertTrue(calls and calls[0].startswith(gemini.BASE))
+        self.assertNotIn('gemini', client.calls[-1][1]['bookmakers'])
+        # Kalshi BYU 2.00 + Gemini Utah State at 0.41 (both after fees) = an arb.
+        self.assertTrue(t.paper_candidates)
+        self.assertEqual(alerts, [])
+        row = next(r for r in t.report['groups'] if r['market_key'] == 'h2h')
+        self.assertIn('gemini_rules_unreviewed', row['blockers'])
+        self.assertEqual(t.report['gemini']['games_matched'], 1)
+
+    def test_off_unless_listed_and_errors_are_reported(self):
+        calls = []
+        self.scan(('kalshi',), lambda url: calls.append(url) or FIXTURE)
+        self.assertEqual(calls, [])
+
+        def broken(url):
+            raise OSError('down')
+        t, _, _ = self.scan(('kalshi', 'gemini'), broken)
+        self.assertEqual(t.report['errors'].get('gemini'), 'OSError')
+
+
+if __name__ == '__main__':
+    unittest.main()

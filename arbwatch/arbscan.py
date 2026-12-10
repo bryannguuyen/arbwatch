@@ -56,6 +56,8 @@ DEFAULT_FEES = {
     'polymarket_us': FeeModel('binary', Decimal('0.095'), Decimal('0.095')),
     'novig': FeeModel('binary', Decimal('0.03'), Decimal('0.06')),
     'prophetx': FeeModel('winnings', Decimal('0.02'), Decimal('0.02')),
+    # Gemini Predictions taker fee 0.07*C*P*(1-P) (gemini.com/fees/predictions, Dec 2026).
+    'gemini': FeeModel('binary', Decimal('0.07'), Decimal('0.07')),
 }
 BET_VENUES = tuple(DEFAULT_FEES)
 
