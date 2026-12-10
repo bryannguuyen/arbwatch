@@ -10,6 +10,14 @@ const VENUES = {
   fanduel: {name: 'FanDuel', short: 'FD', cls: 'v-ref', domains: []},
   draftkings: {name: 'DraftKings', short: 'DK', cls: 'v-ref', domains: []},
   pinnacle: {name: 'Pinnacle', short: 'PIN', cls: 'v-ref', domains: []},
+  betmgm: {name: 'BetMGM', short: 'MGM', cls: 'v-ref', domains: []},
+  betrivers: {name: 'BetRivers', short: 'BR', cls: 'v-ref', domains: []},
+  espnbet: {name: 'theScore Bet', short: 'TS', cls: 'v-ref', domains: []},
+  williamhill_us: {name: 'Caesars', short: 'CZR', cls: 'v-ref', domains: []},
+  fanatics: {name: 'Fanatics', short: 'FN', cls: 'v-ref', domains: []},
+  lowvig: {name: 'LowVig', short: 'LV', cls: 'v-ref', domains: []},
+  betonlineag: {name: 'BetOnline', short: 'BOL', cls: 'v-ref', domains: []},
+  circasports: {name: 'Circa', short: 'CIR', cls: 'v-ref', domains: []},
   prizepicks: {name: 'PrizePicks', short: 'PP', cls: 'v-dfs', domains: []},
   underdog: {name: 'Underdog', short: 'UD', cls: 'v-dfs', domains: []},
   pick6: {name: 'DK Pick6', short: 'P6', cls: 'v-dfs', domains: []},
@@ -222,6 +230,12 @@ function empty(title, text, jump) {
   return `<div class="empty"><h2>${esc(title)}</h2><p>${esc(text)}</p>${jump ? `<button class="btn" data-jump="${esc(jump)}">See low hold</button>` : ''}</div>`;
 }
 
+// "$0.00 on $0.00" helps nobody: say which app has no size at this price.
+function roiNote(c) {
+  if (!c) return '';
+  if (!(c.total > 0)) return c.cappedBy ? `${venue(c.cappedBy).name} has no size at this price` : 'No size available';
+  return (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) + ' on ' + money(c.total);
+}
 function renderDetail(g) {
   const el = $('#detail');
   document.body.classList.toggle('has-detail', !!g);
@@ -239,19 +253,22 @@ function renderDetail(g) {
      const role = g.quotes.find(q => q.venue === v).role;
      return `<tr class="${role}"><th>${chip(v)}<span>${esc(venue(v).name)}</span>${role === 'signal' ? '<i class="ref">ref</i>' : ''}</th>${outs.map(o => {
        const q = price(v, o), href = q && safeURL(q.url, v), isBest = g.best?.[o]?.venue === v;
-       return `<td class="${isBest ? 'hi' : ''}">${q ? (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(odds(q.odds))}</a>` : esc(odds(q.odds))) + `<small>${esc(ago(q.age_seconds))}${q.bet_limit ? ' · lim ' + money(Number(q.bet_limit)) : ''}</small>` : '—'}</td>`;
+       return `<td class="${isBest ? 'hi' : ''}">${q ? (href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(odds(q.odds))}</a>` : esc(odds(q.odds))) + `<small>${q.live_at ? 'live ' + esc(ago((state.data?.now || Date.now() / 1000) - q.live_at)) : esc(ago(q.age_seconds))}${q.bet_limit ? ' · lim ' + money(Number(q.bet_limit)) : ''}</small>` : '—'}</td>`;
      }).join('')}</tr>`;
    }).join('')}</tbody></table>`;
   const payouts = c ? `<div class="outs">${c.legs.map(l => {
     const pays = l.stake * Number(g.best[l.outcome].after_fees), net = pays - c.total;
     return `<div class="out-col"><small>If ${esc(l.outcome)} wins</small><b class="${net >= 0 ? 'pos' : 'neg'}">${money(net, true)}</b><span>${esc(venue(l.venue).name)} pays ${money(pays)}</span></div>`;
   }).join('')}</div>` : '<p class="muted">Not every side has a fresh price from a California venue, so there is no stake split.</p>';
+  const evView = state.view === 'ev' && g.ev?.length > 0, evHead = evView ? g.ev[0] : null;
+  const evSection = g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))} (${esc(state.data?.settings?.devig || 'multiplicative')} devig), after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} <small class="muted">fair ${esc(odds(b.fair_odds))}${b.age_seconds != null ? ' · ' + esc(ago(b.age_seconds).replace(' ago', ' old')) : ''}</small></span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : '';
   el.innerHTML = `<button class="close" data-close aria-label="Close details">×</button>
-   <div class="d-head"><div class="roi big ${c && c.roi > 0 ? 'pos' : 'warm'}"><b>${c ? pct(c.roi) : '—'}</b><small>${c ? (c.profit >= 0 ? '~' + money(c.profit) : money(c.profit, true)) + ' on ' + money(c.total) : ''}</small></div>
+   <div class="d-head">${evHead ? `<div class="roi big pos"><b>${pct(Number(evHead.ev))}</b><small>~${money(evStake(evHead) * Number(evHead.ev))} avg on ${money(evStake(evHead))}</small></div>` : `<div class="roi big ${c && c.roi > 0 ? 'pos' : 'warm'}"><b>${c ? pct(c.roi) : '—'}</b><small>${roiNote(c)}</small></div>`}
    <div class="d-ev"><small>${esc(when(g.commence_at))}</small><span>${esc(g.title)}</span><small>${esc(sportName(g.sport))} · ${esc(cap(g.market))}</small></div></div>
+   ${evView ? evSection + (c ? '<h3>If you bet both sides</h3>' : '') : ''}
    ${c ? `<div class="legs d">${c.legs.map(l => { const href = safeURL(l.url, l.venue); return `<div class="leg"><span class="out" title="${esc(l.outcome)}">${esc(short(l.outcome))}</span><span class="amt">${money(l.stake)}</span>${chip(l.venue)}<span class="odds">${esc(odds(l.odds))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
    ${g.momentum?.length ? `<h3>Momentum</h3><p class="note">FanDuel/DraftKings moved toward this side since your last scan, but these prices stayed the same. Bet before they catch up; any single bet can lose.</p><div class="legs d">${g.momentum.map(m => { const href = safeURL(m.url, m.venue); return `<div class="leg"><span class="out" title="${esc(m.outcome)}">${esc(short(m.outcome))}</span><span class="amt" title="Fair chance: was ${(Number(m.fair_before) * 100).toFixed(1)}%, now ${(Number(m.fair_now) * 100).toFixed(1)}%">+${(Number(m.move) * 100).toFixed(1)} pts</span>${chip(m.venue)}<span class="odds">${esc(odds(m.odds))} · ${pct(Number(m.ev))}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
-   ${g.ev?.length ? `<h3>+EV prices</h3><p class="note">Better than the no-vig fair price from ${esc(refNames(g.ev[0].reference))} (${esc(state.data?.settings?.devig || 'multiplicative')} devig), after fees. Wins money on average; any single bet can lose.</p><div class="legs d">${g.ev.map(b => { const href = safeURL(b.url, b.venue); return `<div class="leg"><span class="out" title="${esc(b.outcome)}">${esc(short(b.outcome))}</span><span class="amt">${pct(Number(b.ev))}</span>${chip(b.venue)}<span class="odds">${esc(odds(b.odds))} vs fair ${esc(odds(b.fair_odds))}${b.age_seconds != null ? ' · price ' + esc(ago(b.age_seconds).replace(' ago', ' old')) + ' at scan' : ''}</span>${href ? `<a class="go" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '<span class="go off">No link</span>'}</div>`; }).join('')}</div>` : ''}
+   ${evView ? '' : evSection}
    <h3>Outcomes</h3>${payouts}
    <h3>Odds by venue</h3>${table}
    ${window.extraDetail ? extraDetail(g) : ''}

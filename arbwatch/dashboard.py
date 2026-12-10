@@ -95,12 +95,28 @@ class Application:
                              'min_credits_left': o.min_credits_left,
                              'key_configured': bool(o.api_key)})
         report.pop('api_key', None)
+        if self.cfg.source == 'all':
+            report = self.live_prices(report, o, now)
         return {'now': now, 'version': __version__, 'report': report,
                 'budget': report.get('budget') or {k: budget.get(k) for k in
                           ('day', 'credits_today', 'last_call_at', 'remaining', 'used')},
                 'tracker': {'state': status.get('state'),
                             'heartbeat_age_seconds': now - status['heartbeat_at'] if status.get('heartbeat_at') else None},
                 'settings': settings}
+
+    def live_prices(self, report, o, now):
+        """Newer Kalshi/Polymarket US/Novig moneylines from the direct feed (display only)."""
+        from decimal import Decimal
+        from .oddsfeed import overlay_live
+        fees = o.scan_settings().fees if o is not None else {}
+
+        def fee_odds(venue, price):
+            fee = fees.get(venue)
+            return None if fee is None else round(fee.effective_odds(Decimal(str(price)), False), 4)
+        try:
+            return overlay_live(report, read_json(self.cfg.data_dir / 'live.json'), now, fee_odds)
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            return report
 
     def paper(self, action, *args):
         """Paper trading ledger (fake money). action: summary, csv, record, reset."""
@@ -360,11 +376,15 @@ def make_server(cfg, port=8765, tracker_factory=None):
             try:
                 pages = {'/': 'board.html' if app.cfg.source in ('oddsapi', 'all') else 'index.html',
                          '/board': 'board.html', '/classic': 'index.html'}
-                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js', '/replica.js'):
+                if path.path in pages or path.path in ('/app.js', '/style.css', '/icon.svg', '/board.js', '/board.css', '/tools.js', '/replica.js', '/slips.js'):
                     name = pages.get(path.path) or path.path[1:]
                     mime = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8',
                             'css': 'text/css; charset=utf-8', 'svg': 'image/svg+xml'}[name.rsplit('.', 1)[1]]
                     return self.send_data(files('arbwatch').joinpath('web', name).read_bytes(), content_type=mime)
+                if path.path.startswith('/v4/'):
+                    from .oddsfeed import api as feed_api
+                    code, body = feed_api(app.cfg.data_dir, path.path, params, time.time())
+                    return self.send_data(body, code)
                 if path.path == '/api/health':
                     result = {'component': 'dashboard', 'started_at': app.started_at, 'version': __version__}
                 elif path.path == '/api/session':

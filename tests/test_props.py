@@ -48,6 +48,7 @@ class PropsClient(FakeClient):
                                               {'key': 'player_assists'}]},
                 {'key': 'prophetx', 'markets': [{'key': 'player_points'}, {'key': 'player_first_basket'}]},
                 {'key': 'fanduel', 'markets': [{'key': 'player_assists'}]},
+                {'key': 'prizepicks', 'markets': [{'key': 'player_fantasy_points'}, {'key': 'player_blocks'}]},
             ]}, {'remaining': 470, 'last': 1}, NOW, NOW
         if '/events/' in path:
             return event_odds(), {'remaining': 468, 'last': len(params['markets'].split(','))}, NOW, NOW
@@ -122,10 +123,12 @@ class Tracking(unittest.TestCase):
         self.assertIn('/v4/sports/basketball_nba/events/nba1/markets', paths)
         odds_call = next(params for p, params in client.calls if p.endswith('/events/nba1/odds'))
         # player_assists: Kalshi + FanDuel (reference) is enough for +EV, so it is fetched too.
-        self.assertEqual(odds_call['markets'], 'player_assists,player_first_basket,player_points')
+        # player_fantasy_points is pick'em only, but the Fantasy scores tool compares against it.
+        # player_blocks on PrizePicks alone has nothing to compare with, so it stays out.
+        self.assertEqual(odds_call['markets'], 'player_assists,player_fantasy_points,player_first_basket,player_points')
         self.assertIn('player_points', {a.group.market for a in arbs})
         stats = t.report['extra_markets']
-        self.assertEqual(stats['markets_fetched'], 3 * stats['games_checked'])
+        self.assertEqual(stats['markets_fetched'], 4 * stats['games_checked'])
 
     def test_credit_cap_stops_prop_calls(self):
         t, client, _ = self.run_scan()
@@ -158,7 +161,7 @@ class PickEm(unittest.TestCase):
                    {'key': 'fanduel', 'last_update': t0, 'markets': mk('1.70', '2.20')}]}]
         with tempfile.TemporaryDirectory() as d:
             s = OddsSettings(api_key=KEY, sports=('upcoming',), extra_markets=('all',), max_quote_age_seconds=600,
-                             alerts=True, ev_alerts=True)
+                             alerts=True, ev_alerts=True, dfs_venues=('prizepicks',))
             t = OddsTracker(s, Limits(), Path(d), PropsClient(events()), clock=lambda: NOW)
             alerts = t.evaluate(ev, {}, NOW)
         row = t.report['groups'][0]
@@ -167,7 +170,8 @@ class PickEm(unittest.TestCase):
         self.assertEqual(alerts, [])
         self.assertIsNotNone(row['fair_probability'])
 
-    def test_dabble_doubles_prop_cost(self):
+    def test_a_fifth_pickem_app_squeezes_out_a_comparison_book_not_credits(self):
         s = load_settings({'api_key': KEY, 'dfs_venues': ['prizepicks', 'underdog', 'pick6', 'parlayplay', 'dabble_us_dfs']},
                           required=True)
-        self.assertEqual(s.book_groups, 2)
+        self.assertEqual(s.book_groups, 1)
+        self.assertEqual(s.prop_bookmakers[-1], 'fanduel')  # Only the sharpest comparison book still fits.

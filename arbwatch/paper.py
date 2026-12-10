@@ -40,8 +40,10 @@ class PaperSettings:
     enabled: bool = True
     bankroll: Decimal = Decimal('4000')
     venues: tuple = VENUES  # Starting bankroll is split evenly across these apps.
-    max_stake_pct: Decimal = Decimal('0.05')  # Most one arb may risk: 5% of the bankroll.
-    min_stake: Decimal = Decimal('20')  # Smaller arbs aren't worth the clicks.
+    # Optional caps, off by default: each arb is taken at its own size ([risk] max_cost),
+    # limited only by the apps' bet limits and the cash you have in each app.
+    max_stake_pct: Decimal | None = None  # e.g. 0.05 = never more than 5% of the bankroll.
+    min_stake: Decimal = Decimal('0')  # e.g. 20 = skip arbs under $20 after sizing.
     slippage: Decimal = Decimal('0.005')  # Lost per placed arb (worse fills), share of stake.
     miss_rate: Decimal = Decimal('0.15')  # Share of arbs gone before you get both bets in.
     settle_hours: float = 3  # Game start + this = settled.
@@ -79,7 +81,8 @@ def load_settings(raw) -> PaperSettings:
     if type(hour) is not int or not -1 <= hour <= 23:
         raise ValueError('paper.daily_summary_hour must be a whole hour 0-23, or -1 for off')
     return PaperSettings(enabled, dec('bankroll', '100', '10000000'), tuple(venues),
-                         dec('max_stake_pct', '0.005', '1'), dec('min_stake', '1', '100000'),
+                         dec('max_stake_pct', '0.005', '1') if 'max_stake_pct' in raw else None,
+                         dec('min_stake', '0', '100000'),
                          dec('slippage', '0', '0.05'), dec('miss_rate', '0', '0.9'), float(hours),
                          float(days), hour)
 
@@ -249,7 +252,10 @@ class Paper:
         legs = p['legs']
         cost = sum(l['stake'] for l in legs)
         status, reason = 'open', None
-        scale = (total * s.max_stake_pct) / cost if cost > 0 else Decimal(0)
+        if cost <= 0:
+            scale = Decimal(0)
+        else:
+            scale = Decimal(1) if s.max_stake_pct is None else (total * s.max_stake_pct) / cost
         if p.get('max_scale') is not None:
             scale = min(scale, p['max_scale'])
         for l in legs:
@@ -268,9 +274,11 @@ class Paper:
         new_cost = sum(l['stake'] for l in sized)
         slip = (new_cost * s.slippage).quantize(CENT)
         profit = min(l['payout'] for l in sized) - new_cost - slip
-        if status == 'open' and new_cost < s.min_stake:
+        if status == 'open' and (new_cost <= 0 or new_cost < s.min_stake):
             low = min(cash, key=cash.get)
-            status, reason = 'skipped', f'not enough cash (lowest: {low} ${cash[low]:.2f})'
+            capped = [l['venue'] for l in legs if l.get('limit') is not None and l['limit'] <= 0]
+            status, reason = 'skipped', (f'no size at this price on {capped[0]}' if capped else
+                                         f'not enough cash (lowest: {low} ${cash[low]:.2f})')
         elif status == 'open' and profit <= 0:
             status, reason = 'skipped', 'profit gone after slippage'
         winner = None
@@ -339,7 +347,7 @@ class Paper:
             'venues': {v: {'cash': str(cash[v]), 'locked': str(locked[v])} for v in cash},
             'rebalance': rebalance({k: max(Decimal(0), v) for k, v in cash.items()}),
             'transfers': self.transfers(),
-            'series': series, 'settings': {k: str(v) for k, v in self.settings.__dict__.items()},
+            'series': series, 'settings': {k: None if v is None else str(v) for k, v in self.settings.__dict__.items()},
             'trades': [{**t, 'legs': t['legs']} for t in rows[-300:]][::-1],
         }
 

@@ -48,7 +48,7 @@ body[data-view="panel"].has-detail .body{grid-template-columns:minmax(0,1fr) min
 .card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .roi{display:flex;flex-direction:column;gap:4px}
 .roi b{font-size:20px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.roi small{font-size:12px;color:var(--sub);background:var(--panel2);border-radius:6px;padding:1px 6px;width:max-content;font-variant-numeric:tabular-nums}
+.roi small{font-size:12px;color:var(--sub);background:var(--panel2);border-radius:6px;padding:1px 6px;width:max-content;max-width:100%;font-variant-numeric:tabular-nums}
 .roi.pos b{color:var(--pos)}.roi.pos small{color:var(--pos);background:var(--pos-bg)}
 .roi.warm b{color:var(--warm)}.roi.muted b{color:var(--sub)}
 .ev{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -74,7 +74,8 @@ body[data-view="panel"].has-detail .body{grid-template-columns:minmax(0,1fr) min
 .d-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px}
 .roi.big b{font-size:28px}
 .d-ev{display:flex;flex-direction:column;gap:2px}.d-ev small{color:var(--sub);font-size:12px}.d-ev span{font-weight:650;font-size:15px}
-.legs.d .leg{grid-template-columns:1fr 70px 30px 50px 66px}
+.legs.d .leg{grid-template-columns:1fr 70px 30px minmax(50px,auto) 66px}
+.leg .odds small{display:block;font-size:11px;font-weight:500;white-space:nowrap}
 .detail h3{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--sub);margin:18px 0 8px;font-weight:650}
 .outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
 .out-col{background:var(--panel2);border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
@@ -242,3 +243,4 @@ input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);
 /* Form fields: input borders at 3:1 against panels (WCAG non-text contrast) */
 .form input,.form select,.watch-form input,.watch-form select,.pt-form input,input.cents,input.payout,.boost input,.top select,.search,.stake{border-color:var(--input)}
 .evbar{margin-bottom:10px}
+.sgen{cursor:default}.sgen .legs .ptable{margin:0}.sgen .legs p{margin:4px 0 0}

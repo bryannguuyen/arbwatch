@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 
-from . import sources
+from . import oddsfeed, sources
 from .config import load
 from .engine import Limits, scan, usable_book
 from .notify import send
@@ -198,6 +198,10 @@ def run(cfg, once=False):
                         except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
                             history_healthy = False
                             logger.warning('History unavailable (%s)', type(exc).__name__)
+                        try:  # Local /v4 odds feed history; no credits.
+                            oddsfeed.record_live(cfg.data_dir, live.report, now)
+                        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
+                            logger.warning('Odds feed history unavailable (%s)', type(exc).__name__)
                     failures = failures + 1 if live and live.report['state'] == 'degraded' else 0
                     if not live or live.report['markets_received']:
                         last_ok = now

@@ -205,10 +205,13 @@ class ArbBoardTests(unittest.TestCase):
         code, body = get('/')
         self.assertEqual(code, 200); self.assertIn(b'board.js', body)
         self.assertIn(b'Market overview', get('/classic')[1])
-        for asset in ('/board.js', '/board.css', '/tools.js'):
+        for asset in ('/board.js', '/board.css', '/tools.js', '/slips.js'):
             self.assertEqual(get(asset)[0], 200)
         code, body = get('/api/odds')
         self.assertEqual(code, 200); self.assertNotIn(b'secretkey123', body)
+        code, body = get('/v4/sports')  # Local Odds-API-style feed.
+        self.assertEqual(code, 200); self.assertIn(b'basketball_nba', body)
+        self.assertEqual(get('/v4/historical/sports/basketball_nba/odds')[0], 422)
 
     def test_scan_now_runs_one_manual_scan(self):
         app = Application(self.cfg)

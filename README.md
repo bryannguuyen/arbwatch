@@ -27,6 +27,8 @@ blocked for these contracts. No streaming feed or order placement is implemented
 - GitHub Actions test matrix for macOS, Windows, Linux and Python 3.11–3.14.
 - Live NBA discovery, bounded public polling, market links, comparison reports,
   explicit alert blockers, rate-limit backoff, and outage recovery.
+- A local, Odds-API-shaped `/v4` odds feed with 30 days of history, built from
+  the direct feeds and your own Odds API scans (no extra credits).
 
 ## Quick start: macOS
 
@@ -188,10 +190,25 @@ lands between the lines both win. `middle_max_loss` (5%) sets how costly a miss 
 `middle_alerts = true` sends them to your phone.
 
 **Fantasy props + Optimizer (pick'em).** PrizePicks, Underdog, DK Pick6 and ParlayPlay props come
-from The Odds API (`dfs_venues`; Dabble is paid-only and doubles credits, Betr has no feed). Each
+from The Odds API (`dfs_venues`; they only join prop calls, so they don't cost extra; Dabble is
+paid-only, Betr has no feed). Each
 pick's hit chance is the no-vig FanDuel/DraftKings price on the same line; it is +EV when that beats
 the slip's break-even. The optimizer builds the best slip for every Power/Flex size. Payouts start
 from PrizePicks' standard table and can be edited per app on the page.
+
+**Slip generator (pick'em).** Like DGFantasy's AI Slip Generator: it builds the top slips for one
+app (or the best of every slip type) from the highest hit-chance picks and ranks them by profit
+margin, the average return per $1 entry. Limits: one pick per player, picks per game (1, 2 or
+any) and how many slips one pick can appear in. Each slip gets a correlation flag (Independent,
+Stacked, Hedged or Mixed) from its same-game pairs; the EV itself treats picks as independent.
+Save a slip you played to the tracker, mark the result after the games, and it adds up units,
+profit, ROI and expected profit. Saved slips stay in your browser (localStorage `aw-slips`).
+
+**Fantasy scores.** Turns each player's sportsbook props into an expected fantasy score with
+PrizePicks scoring (NBA and NFL) and compares it with the pick'em apps' Fantasy Score lines. With
+`extra_markets = "all"`, Fantasy Score lines (`player_fantasy_points`) are fetched when a pick'em
+app posts them: about 1 extra credit per game. Missing props make the estimate run low; the page
+says which ones are missing.
 
 **Odds screen, prop discrepancies, steam chaser.** The odds screen puts every app's price side
 by side. Prop discrepancies lists props where apps post different main lines. Steam chaser is the
@@ -234,8 +251,9 @@ which limit capped it.
 
 While `run` is going, and on every **Scan now**, arbwatch "takes" each arb it finds with a
 fake bankroll (default $4,000, split evenly across Kalshi, Polymarket US, Novig and
-ProphetX). It sizes like a careful person would: at most 5% of the bankroll per arb, never
-past an app's bet limit or the cash left in that app, one position per market, 15% of arbs
+ProphetX). It takes each arb at its full size (your `max_cost`), never
+past an app's bet limit or the cash left in that app (optional caps: `max_stake_pct`,
+`min_stake`), one position per market, 15% of arbs
 marked missed (the price moved), and 0.5% of each stake lost to worse fills. Arbs settle a
 few hours after the game starts; the winning leg is picked at random, weighted by its odds.
 
@@ -273,9 +291,15 @@ ledger. The board shows a PRACTICE badge. Prices are made up: never bet from it.
   nothing. Post the bid first and hedge only after it fills.
 - **Fantasy props / Optimizer** take a payout boost % (e.g. 30 for a Pick6 30% boost:
   6x becomes 7.8x on the full hit) and recompute break-evens and slip EV.
-- Pinnacle can be a sharp reference: add `"pinnacle"` to `signal_venues` (and optionally
-  `ev_reference = ["pinnacle"]`). It is one more bookmaker, so with the default 4 bet + 2
-  signal + 4 pick'em venues you go past 10 books and every odds call costs double.
+- Compare-only books (default, sharpest first): FanDuel, DraftKings, Pinnacle, BetOnline. Upside's
+  two-year CLV study ranks Novig, then Kalshi, then FanDuel and DraftKings sharpest, and gives books
+  that limit winners (BetMGM, BetRivers, Hard Rock, Fanatics) almost no weight; OddsJam and most sharp
+  bettors devig against Pinnacle, BetOnline and Circa. Circa and Caesars need a paid plan.
+- Credits: game-line calls send bet + compare books (8, one credit group). Pick'em apps only have
+  props, so they join prop calls only, and prop calls keep as many compare books as still fit in 10
+  (FanDuel and DraftKings with the 4 default apps). Neither call goes past one group by default.
+- To weight the fair price like Upside: `ev_reference = ["novig", "kalshi", "fanduel", "draftkings",
+  "pinnacle"]` and `fair_weights = { novig = 7.5, kalshi = 1.1, fanduel = 1.1, draftkings = 1, pinnacle = 1 }`.
 
 ## Local dashboard
 
@@ -301,6 +325,39 @@ its separate login service with `scripts/service.py --component dashboard
 --install` using the same runtime/config arguments as the scanner. It binds only
 to `127.0.0.1:8765`; this address is not phone or remote access. See
 [dashboard usage and verification](docs/dashboard.md).
+
+## Your own odds API (live + history)
+
+The dashboard also answers The Odds API's v4 paths, built from prices arbwatch
+already reads, so it costs no credits:
+
+```
+curl "http://127.0.0.1:8765/v4/sports"
+curl "http://127.0.0.1:8765/v4/sports/basketball_nba/odds?markets=h2h&oddsFormat=american"
+curl "http://127.0.0.1:8765/v4/sports/basketball_nba/events"
+curl "http://127.0.0.1:8765/v4/sports/basketball_nba/events/<id>/odds"
+curl "http://127.0.0.1:8765/v4/historical/sports/basketball_nba/odds?date=2026-12-10T02:00:00Z"
+curl "http://127.0.0.1:8765/v4/historical/sports/basketball_nba/events?date=2026-12-10T02:00:00Z"
+```
+
+Supported parameters: `markets`, `bookmakers`, `eventIds`, `oddsFormat`
+(decimal or american), `dateFormat` (iso or unix), `commenceTimeFrom`,
+`commenceTimeTo`, `date` (historical). `apiKey` and `regions` are ignored.
+`upcoming` works as the sport.
+
+Where the data comes from (saved in `data/oddsfeed.db`, kept 30 days):
+
+- `run` with the direct feed on: Kalshi, Polymarket US and Novig moneylines for
+  NBA/NHL/NFL, saved once a minute. Prices are the best ask as decimal odds
+  (1 / price) before fees; `bet_limit` is the contracts at that ask.
+- Every Odds API scan you run (Scan now or auto scan): saved as returned, props
+  included. Nothing extra is fetched.
+
+Limits: it only knows books you already scan, history starts when you start
+recording, and "current" odds leave out any source older than 10 minutes.
+Direct-feed games don't say which team is home, so `home_team`/`away_team` are
+null (see `teams`) unless an Odds API game for the same matchup fills them in.
+Like the rest of the dashboard it only answers on 127.0.0.1.
 
 ## Run on your Mac mini and PC
 

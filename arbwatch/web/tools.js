@@ -647,8 +647,9 @@ TOOLS.paper = {
           ${d.rebalance?.length ? `<p class="note">Suggested: ${d.rebalance.map(m => `move ${money(Number(m.amount))} from ${esc(venue(m.from).name)} to ${esc(venue(m.to).name)}`).join('; ')}. <button class="btn ghost" data-t="prebal" data-v="1">Do it (paper)</button></p>` : ''}
           <p class="muted">Same as real life: an arb only fits if both apps have the cash. Paper cash is evened out automatically every ${esc(s.rebalance_days)} days${d.transfers?.length ? ` (last: ${esc(new Date(d.transfers[0].at * 1000).toLocaleDateString())})` : ''}.</p></section>
         <section class="panel"><h3>Rules it follows</h3><ul class="muted rules">
-          <li>Up to ${plainPct(s.max_stake_pct)} of the bankroll per arb, never past an app's bet limit</li>
-          <li>Skips arbs under ${money(n(s.min_stake))} total</li>
+          <li>Takes each arb at its full size, never past an app's bet limit or the cash in that app</li>
+          ${s.max_stake_pct ? `<li>Up to ${plainPct(s.max_stake_pct)} of the bankroll per arb</li>` : ''}
+          ${n(s.min_stake) > 0 ? `<li>Skips arbs under ${money(n(s.min_stake))} total</li>` : ''}
           <li>${plainPct(s.miss_rate)} of arbs are “missed” (price moved before both bets went in)</li>
           <li>${plainPct(s.slippage)} of the stake lost to worse fills</li>
           <li>One position per market; settles ${esc(s.settle_hours)}h after start (or when a Kalshi/Poly market closes)</li>
