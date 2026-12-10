@@ -1,8 +1,9 @@
 """Gemini Predictions game winners, read from Gemini's public REST API (no key, read only).
 
 Gemini runs its own CFTC exchange (Gemini Titan), so its prices can differ from Kalshi,
-Polymarket US and Novig. arbwatch adds its game-winner asks as a "gemini" bookmaker on
-the matching Odds API games at each scan, so arbs and +EV include it for free.
+Polymarket US and Novig. arbwatch adds its game-winner asks, plus full-game spreads and
+totals on the lines other books post, as a "gemini" bookmaker on the matching Odds API
+games at each scan, so arbs and +EV include it for free. Only .5 lines (no pushes).
 
 Fail closed: only two-team games with both sides open and priced; football and
 anything with a draw stay out until their tie rules are reviewed; Gemini legs never
@@ -62,10 +63,65 @@ def games(data) -> list[dict]:
                     asks[names[side]] = min(buys)
             start = parse_time(e.get('startTime'))
             if len(asks) == 2 and start is not None:
+                aliases = {}
+                for side, c in by_side.items():
+                    for key in (c.get('label'), c.get('abbreviatedName')):
+                        aliases[norm(key)] = names[side]
+                for p in e.get('participants') or []:
+                    aliases[norm(p.get('abbreviation'))] = aliases[norm(p['name'])] = p['name']
                 out.append({'home': names['home'], 'away': names['away'], 'start': start, 'asks': asks,
-                            'ticker': e.get('ticker')})
+                            'ticker': e.get('ticker'), 'lines': lines(e.get('events') or [], aliases, names)})
         except (AttributeError, KeyError, TypeError):
             continue
+    return out
+
+
+SPREAD = re.compile(r'^(.+?) wins by more than ')
+
+
+def _half(value):
+    """A .5 line, or None: whole lines lose on the exact number here but push at sportsbooks."""
+    try:
+        v = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return v if v.is_finite() and v > 0 and v % 1 == Decimal('0.5') else None
+
+
+def lines(nested, aliases, names) -> dict:
+    """Full-game spreads and totals from a game's nested markets, as asks:
+    spreads {(team, point): ask}, totals {('Over'|'Under', point): ask}."""
+    out = {'spreads': {}, 'totals': {}}
+    other = {names['home']: names['away'], names['away']: names['home']}
+
+    def put(table, key, ask):
+        if ask is not None and (key not in table or ask < table[key]):
+            table[key] = ask
+    for n in nested:
+        sm = (n or {}).get('sportsMarket') or {}
+        kind = {'spread': 'spreads', 'total': 'totals'}.get(sm.get('type'))
+        if not kind or n.get('status') != 'active' or (sm.get('scope') or {}).get('type') != 'full_contest':
+            continue
+        for c in n.get('contracts') or []:
+            try:
+                strike = c.get('strike') or {}
+                v = _half(strike.get('value'))
+                if strike.get('type') != 'over' or v is None or c.get('status') != 'active' or c.get('marketState') != 'open':
+                    continue
+                buy = (c.get('prices') or {}).get('buy') or {}
+                yes, no = _price(buy.get('yes')), _price(buy.get('no'))
+                if kind == 'totals':
+                    put(out['totals'], ('Over', v), yes)
+                    put(out['totals'], ('Under', v), no)
+                    continue
+                m = SPREAD.match(str(c.get('label') or ''))
+                team = aliases.get(norm(m.group(1))) if m else None
+                if team is None:
+                    continue  # Can't tell which team: skip rather than guess.
+                put(out['spreads'], (team, -v), yes)
+                put(out['spreads'], (other[team], v), no)
+            except (AttributeError, KeyError, TypeError):
+                continue
     return out
 
 
@@ -111,11 +167,35 @@ def attach(events: list, found: list, now: float) -> int:
         if len(cands) != 1:
             continue  # None, or two Gemini games for one matchup: don't guess.
         g = cands[0]
-        outcomes = [{'name': teams[norm(team)], 'price': str(1 / ask)} for team, ask in g['asks'].items()]
-        ev.setdefault('bookmakers', []).append({'key': 'gemini', 'title': 'Gemini', 'last_update': stamp, 'markets': [
-            {'key': 'h2h', 'last_update': stamp, 'outcomes': outcomes}]})
+        markets = [{'key': 'h2h', 'last_update': stamp,
+                    'outcomes': [{'name': teams[norm(team)], 'price': str(1 / ask)} for team, ask in g['asks'].items()]}]
+        posted = posted_lines(ev)
+        for key in ('spreads', 'totals'):
+            outcomes = [{'name': teams.get(norm(name), name), 'price': str(1 / ask), 'point': str(point)}
+                        for (name, point), ask in sorted((g.get('lines') or {}).get(key, {}).items())
+                        if (norm(name) if key == 'spreads' else name, point) in posted[key]]
+            if outcomes:
+                markets.append({'key': key, 'last_update': stamp, 'outcomes': outcomes})
+        ev.setdefault('bookmakers', []).append({'key': 'gemini', 'title': 'Gemini', 'last_update': stamp, 'markets': markets})
         matched += 1
     return matched
+
+
+def posted_lines(ev) -> dict:
+    """The spread and total lines other books post for this game; Gemini adds only those."""
+    out = {'spreads': set(), 'totals': set()}
+    for b in ev.get('bookmakers') or []:
+        for m in b.get('markets') or []:
+            if m.get('key') not in out:
+                continue
+            for o in m.get('outcomes') or []:
+                try:
+                    point = Decimal(str(o['point']))
+                except (KeyError, InvalidOperation, ValueError):
+                    continue
+                name = norm(o.get('name')) if m['key'] == 'spreads' else o.get('name')
+                out[m['key']].add((name, point))
+    return out
 
 
 def public_fetch(url):

@@ -127,8 +127,9 @@ Alerts stay off until `alerts = true`. See [The Odds API feed](docs/oddsapi.md) 
 credit budget, fee estimates and what can go wrong.
 
 **Gemini Predictions (free extra venue).** Add `"gemini"` to `bet_venues` and every scan also
-reads Gemini's public game-winner prices (NBA, college basketball, NHL, MLB) and adds them to
-the matching games. That needs no key and costs no Odds API credits, because Gemini is never
+reads Gemini's public prices (NBA, college basketball, NHL, MLB) and adds them to the
+matching games: game winners, plus full-game spreads and totals on the same lines the other
+books post (half-point lines only, since Gemini has no push). That needs no key and costs no Odds API credits, because Gemini is never
 requested from The Odds API. Fees use Gemini's taker formula (0.07 x price x (1 - price)).
 Gemini arbs show on the board and go into paper trading (add `"gemini"` to `[paper] venues`),
 but never send phone alerts: Gemini's settlement rules haven't been reviewed, and its REST
