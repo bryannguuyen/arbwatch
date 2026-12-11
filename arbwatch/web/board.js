@@ -276,6 +276,11 @@ function renderDetail(g) {
    <p class="note">Profit is after estimated venue fees and assumes both sides fill at these prices. Prices move fast, so check both sites before you bet. FanDuel and DraftKings are reference only (not legal to bet in California).</p>`;
 }
 
+function everyText(min) {
+  if (min == null) return '— min';
+  return min < 1 ? Math.round(min * 60) + ' s' : min + ' min';
+}
+
 function statusView() {
   const d = state.data, r = d.report || {}, s = d.settings || {}, b = d.budget || {}, now = d.now;
   const left = b.remaining, dayCap = s.max_credits_per_day, today = b.day === new Date(now * 1000).toISOString().slice(0, 10) ? b.credits_today || 0 : 0;
@@ -285,14 +290,14 @@ function statusView() {
   return `<div class="status">
    <div class="tiles">
     ${tile('Credits left', left == null ? '—' : esc(left.toLocaleString()), left == null ? 'Shows after the first scan' : `Stops at ${s.min_credits_left ?? '—'} to keep a reserve`)}
-    ${tile('Used today', esc(today) + (dayCap ? ` <small>/ ${esc(dayCap)}</small>` : ''), `${r.last_scan_credits != null ? 'Last scan used ' + r.last_scan_credits + ' credits' : (s.credits_per_scan ?? '—') + ' credits per scan before props'} (UTC day)`)}
+    ${tile('Used today', esc(today) + (dayCap ? ` <small>/ ${esc(Number(dayCap).toLocaleString())}</small>` : ''), `${r.last_scan_credits != null ? 'Last scan used ' + r.last_scan_credits + ' credits' : (s.credits_per_scan ?? '—') + ' credits per scan before props'} (UTC day)`)}
     ${tile('Last scan', r.updated_at ? esc(ago(now - r.updated_at)) : 'never', r.updated_at ? when(r.updated_at) : 'Run arbwatch to start')}
-    ${s.auto_scan === false ? tile('Next scan', 'On demand', 'Only when you press Scan now') : tile('Next scan', next == null ? '—' : esc(until(next)), `Every ${s.minutes_between_scans ?? '—'} min while arbwatch runs`)}
+    ${s.auto_scan === false ? tile('Next scan', 'On demand', 'Only when you press Scan now') : tile('Next scan', next == null ? '—' : esc(until(next)), `Every ${everyText(s.minutes_between_scans)} while arbwatch runs`)}
    </div>
    <section class="panel"><h3>Last scan</h3><dl>
     <dt>Tracker</dt><dd>${esc(d.tracker?.state || 'not running')}${d.tracker?.heartbeat_age_seconds != null ? ' · heartbeat ' + esc(ago(d.tracker.heartbeat_age_seconds)) : ''}</dd>
     <dt>Sports</dt><dd>${esc((s.sports || r.sports || []).map(sportName).join(', ') || '—')}${r.sports_without_games?.length ? ` <span class="muted">(no games: ${esc(r.sports_without_games.map(sportName).join(', '))})</span>` : ''}</dd>
-    <dt>Games / markets</dt><dd>${esc(r.events ?? 0)} games · ${esc(r.markets_received ?? 0)} markets · ${esc(r.arbs_found ?? 0)} arbs · ${esc(r.ev_found ?? 0)} +EV · ${esc(r.momentum_found ?? 0)} momentum</dd>
+    <dt>Games / markets</dt><dd>${esc(r.events ?? 0)} games · ${esc(r.markets_received ?? 0)} markets · ${esc(r.arbs_found ?? 0)} arb${r.arbs_found === 1 ? '' : 's'} · ${esc(r.ev_found ?? 0)} +EV · ${esc(r.momentum_found ?? 0)} momentum</dd>
     <dt>+EV fair price from</dt><dd>${esc(refNames(r.ev_reference))}</dd>
     <dt>Devig method</dt><dd>${esc(s.devig || 'multiplicative')}</dd>
     <dt>Fair-odds weights</dt><dd>${Object.keys(r.fair_weights || {}).length ? Object.entries(r.fair_weights).map(([v, w]) => esc(venue(v).name) + ' ×' + esc(w)).join(', ') + ' (others ×1)' : 'Equal (set [oddsapi.fair_weights] to tilt toward sharper books)'}</dd>

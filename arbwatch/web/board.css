@@ -108,7 +108,7 @@ body[data-view="panel"].has-detail .body{grid-template-columns:minmax(0,1fr) min
 .panel h3{margin:0 0 10px;font-size:13px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em}
 .panel.warn{border-color:rgba(242,184,75,.4)}
 .panel ul{margin:0;padding-left:18px}.panel li{margin:3px 0}
-dl{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;margin:0}dt{color:var(--sub)}dd{margin:0}
+dl{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 12px;margin:0}dt{color:var(--sub)}dd{margin:0;min-width:0;overflow-wrap:anywhere}
 dd .vchip{transform:scale(.85)}
 @media (max-width:1100px){
  .body,body.has-detail .body{grid-template-columns:minmax(0,1fr)}
@@ -244,3 +244,7 @@ input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);
 .form input,.form select,.watch-form input,.watch-form select,.pt-form input,input.cents,input.payout,.boost input,.top select,.search,.stake{border-color:var(--input)}
 .evbar{margin-bottom:10px}
 .sgen{cursor:default}.sgen .legs .ptable{margin:0}.sgen .legs p{margin:4px 0 0}
+/* Phone: small buttons get a finger-sized tap area (they were 22-25 px tall). */
+@media (max-width:760px){.mini,.log-btn,.close,.x{min-height:36px}.close,.x{min-width:36px}}
+/* Phone: long titles wrapped to two lines and squeezed the Pre-game / In-play toggle. */
+@media (max-width:520px){.title-row{flex-wrap:wrap;row-gap:8px}.title-row h1{flex:1 1 auto;min-width:0;font-size:24px}.title-row .tabs{flex:1 0 100%}.title-row .tab{flex:1;white-space:nowrap}}

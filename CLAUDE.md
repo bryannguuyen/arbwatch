@@ -12,6 +12,9 @@ that opens this folder (Mac or cloud). Use them like this:
 - **Playwright**: after any change under `arbwatch/web/` or `dashboard.py`, run
   `python scripts/ui_smoke.py` (desktop + phone screenshots of /board and /classic,
   fails on console errors). Look at the screenshots before saying a UI change works.
+- **webapp-testing** (`.claude/skills/webapp-testing`, from AutumnsGrove/ClaudeSkills):
+  Playwright patterns. For a full UI pass, start `python -m arbwatch practice` and run
+  `python scripts/ui_audit.py` (every view, desktop + iPhone) and `scripts/e2e_flows.py`.
 - **Impeccable**: use its design commands for board/classic UI polish. Keep the
   existing dark theme and the CSP (no inline scripts, no external fonts or CDNs).
 - **Ponytail**: default to the smallest change that works. arbwatch has zero

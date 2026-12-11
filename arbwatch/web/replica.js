@@ -256,7 +256,8 @@ document.addEventListener('submit', async e => {
     f.reset(); loadWatches();
   } catch (err) { toast(err.message, 'warn'); }
 });
-loadWatches();
+// After board.js has run (it defines `state`); a fast reply could beat it otherwise.
+document.addEventListener('DOMContentLoaded', loadWatches);
 
 // ---------- +EV sort and filters (Upside +EV Sniper) ----------
 const EVF = {sort: 'ev', sport: 'all', kind: 'all', minBooks: 1};
