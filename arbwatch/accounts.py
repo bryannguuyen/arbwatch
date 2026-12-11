@@ -214,7 +214,8 @@ def novig(keys, opener=None, clock=time.time):
 
 def gemini(keys, opener=None, clock=time.time):
     path = '/v1/balances'
-    body = {'request': path, 'nonce': _ms(clock)}
+    # Seconds: Gemini's time-based nonce keys refuse anything else (InvalidNonce).
+    body = {'request': path, 'nonce': str(int(clock()))}
     if str(keys.get('gemini_api_key') or '').startswith('master-'):
         # A master key must name a sub-account, or Gemini answers 400 MissingAccounts.
         body['account'] = keys.get('gemini_account') or 'primary'
