@@ -78,11 +78,20 @@ bankroll = "4000"
 venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # bankroll split evenly across these
 # max_stake_pct = "0.05" # optional cap: most of the bankroll put into one arb (off = full arb size)
 # min_stake = "20"       # optional: skip arbs smaller than this after sizing (off = take every size)
-slippage = "0.005"     # share of each arb's stake lost to worse fills
-miss_rate = "0.15"     # share of arbs "missed" because the price moved first
+slippage = "0.005"     # pregame: share of each arb's stake lost to worse fills
+miss_rate = "0.25"     # pregame: share of arbs "missed" because the price moved first
+live_slippage = "0.01" # in-play fills are worse
+live_miss_rate = "0.5" # in-play: about half of arbs are gone by the time you bet
+max_roi = "0.08"       # skip arbs returning more than this (almost always a stale price)
 settle_hours = 3       # Odds API arbs settle this long after game start
 rebalance_days = 7     # even out paper cash across apps this often (0 = never)
 daily_summary_hour = 22 # local hour for a once-a-day phone summary while `run` goes (-1 = off)
+
+[shadow] # Optional, read only. Rechecks each arb's two legs 15/45/120 s after it's found to measure
+# how many a bot would really catch. `python -m arbwatch shadow` prints the results.
+# enabled = true
+# delays = [15, 45, 120]      # seconds after the scan found the arb
+# max_credits_per_day = 60    # each recheck is 1 Odds API credit (ProphetX legs are free with prophetx_direct)
 
 [keys] # Optional. Your own venue API keys, for `python -m arbwatch keys` (read only: checks the key, shows cash).
 # This file stays on your computer (config.toml is never uploaded). Never paste keys into chat.

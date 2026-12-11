@@ -109,6 +109,20 @@ def run(cfg, once=False):
         if cfg.source in ('oddsapi', 'all'):
             from .oddsapi import OddsTracker
             odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
+        shadow = None
+        if odds is not None and cfg.shadow.enabled:
+            from .shadow import Shadow
+            shadow = Shadow(cfg.data_dir / 'shadow.db', odds, cfg.shadow)
+            logger.info('Shadow mode on: rechecking arbs after %s s (read only)', cfg.shadow.delays)
+
+        def shadow_step(new_arbs=()):
+            if shadow is None:
+                return
+            try:
+                shadow.add(new_arbs)
+                shadow.run_due()
+            except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
+                logger.warning('Shadow recheck failed (%s)', type(exc).__name__)
         if cfg.source in ('live', 'all'):
             from .live import LiveTracker
             live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
@@ -147,6 +161,7 @@ def run(cfg, once=False):
                         if odds.fresh:
                             paper_take(getattr(odds, 'paper_candidates', []))
                             closing_take(odds.report.get('groups'))
+                        shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
                     except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                         logger.warning('Odds API step failed (%s)', type(exc).__name__)
                         odds_status = {'state': 'degraded', 'error': type(exc).__name__}
@@ -156,6 +171,7 @@ def run(cfg, once=False):
                         if odds.fresh:
                             paper_take(getattr(odds, 'paper_candidates', []))
                             closing_take(odds.report.get('groups'))
+                        shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
                         status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                         write_status(cfg.data_dir / "status.json", status)
                         if once:
@@ -253,6 +269,8 @@ def run(cfg, once=False):
             store.close()
             if paper is not None:
                 paper.close()
+            if shadow is not None:
+                shadow.close()
             write_status(cfg.data_dir / "status.json", {**status, "state": "stopped",
                                                         "heartbeat_at": time.time()})
     return 0
@@ -315,7 +333,7 @@ def keys_command(cfg, config_path, new_novig=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
@@ -381,6 +399,10 @@ def main(argv=None):
             if not cfg.ntfy_url:
                 line += ' | ntfy_url empty: no phone alerts'
             print(line)
+            return 0
+        if args.command == "shadow":
+            from . import shadow as shadow_mod
+            print(shadow_mod.describe(shadow_mod.summary(cfg.data_dir / 'shadow.db')))
             return 0
         if args.command == "keys":
             return keys_command(cfg, args.config, args.new_novig)

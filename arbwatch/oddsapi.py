@@ -573,13 +573,15 @@ class Budget:
     def next_call_at(self):
         return self.state['last_call_at'] + self.settings.min_minutes_between_calls * 60
 
-    def spend(self, cost: int, quota: dict):
+    def spend(self, cost: int, quota: dict, touch: bool = True):
+        """touch=False (shadow rechecks) counts credits without pushing back the next scan."""
         self.reload()
         day = self.today()
         if self.state['day'] != day:
             self.state.update(day=day, credits_today=0)
         self.state['credits_today'] += quota.get('last', cost)
-        self.state['last_call_at'] = self.clock()
+        if touch:
+            self.state['last_call_at'] = self.clock()
         for name in ('remaining', 'used'):
             if name in quota:
                 self.state[name] = quota[name]
