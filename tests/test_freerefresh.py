@@ -119,5 +119,24 @@ class FreeRefreshTests(unittest.TestCase):
         self.assertEqual(freerefresh.overlay_direct([event([])], rep, ('kalshi',)), 0)
 
 
+
+class ScanDepthTests(unittest.TestCase):
+    def test_scan_uses_direct_prices_and_depth(self):
+        from arbwatch.oddsapi import OddsTracker
+        import tempfile
+        from pathlib import Path
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        s = OddsSettings(api_key=KEY, bet_venues=('kalshi', 'prophetx'), signal_venues=())
+        t = OddsTracker(s, Limits(), Path(d.name), client=object(), clock=lambda: NOW)
+        events = [event([h2h('kalshi', '1.90', '1.90', NOW - 30)])]
+        t.add_direct(events, {})
+        self.assertEqual(events, [event([h2h('kalshi', '1.90', '1.90', NOW - 30)])])  # No report: untouched.
+        t.live_report = live_report(yes='0.45')
+        t.add_direct(events, {})
+        o = {x['name']: x for x in events[0]['bookmakers'][0]['markets'][0]['outcomes']}
+        self.assertEqual(o['Los Angeles Lakers']['bet_limit'], '225.00')
+
+
 if __name__ == '__main__':
     unittest.main()

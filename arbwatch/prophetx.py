@@ -207,7 +207,7 @@ def _walk(markets):
 
 def lines(markets, names) -> dict:
     """{'h2h': {team: odds}, 'spreads': {(team, point): odds}, 'totals': {('Over'|'Under', point): odds}}."""
-    out = {'h2h': {}, 'spreads': {}, 'totals': {}}
+    out = {'h2h': {}, 'spreads': {}, 'totals': {}, 'depth': {}}
     teams = {norm(n): n for n in names}
     for m in _walk(markets):
         if (m.get('status') not in (None, 'active', 'open')
@@ -226,25 +226,33 @@ def lines(markets, names) -> dict:
     return out
 
 
-def _put(table, key, odds):
+def _put(out, kind, key, odds, sel=None):
+    """Keep the best price per side, and the resting size at that price as its bet limit.
+    ProphetX quotes quantity as dollars of stake (its orders use stake in USD)."""
+    table = out[kind]
     if key not in table or odds > table[key]:
         table[key] = odds
+        try:
+            qty = Decimal(str((sel or {}).get('quantity')))
+            out['depth'][(kind, key)] = qty if qty.is_finite() and qty > 0 else None
+        except (InvalidOperation, ValueError):
+            out['depth'][(kind, key)] = None
 
 
 def _moneyline(out, sides, teams):
-    picked = {teams.get(norm(s.get('name'))): d for d, s in sides}
+    picked = {teams.get(norm(s.get('name'))): (d, s) for d, s in sides}
     if None not in picked and len(picked) == 2:
-        for team, d in picked.items():
-            _put(out['h2h'], team, d)
+        for team, (d, s) in picked.items():
+            _put(out, 'h2h', team, d, s)
 
 
 def _spread(out, sides, teams):
-    rows = [(teams.get(norm(s.get('name'))), _half(s.get('strike')), d) for d, s in sides]
-    if any(t is None or p is None for t, p, _ in rows) or rows[0][0] == rows[1][0] \
+    rows = [(teams.get(norm(s.get('name'))), _half(s.get('strike')), d, s) for d, s in sides]
+    if any(t is None or p is None for t, p, _, _ in rows) or rows[0][0] == rows[1][0] \
             or rows[0][1] != -rows[1][1]:
         return  # Not one clean +x/-x pair: don't guess the sign.
-    for team, point, d in rows:
-        _put(out['spreads'], (team, point), d)
+    for team, point, d, s in rows:
+        _put(out, 'spreads', (team, point), d, s)
 
 
 def _total(out, sides):
@@ -252,12 +260,12 @@ def _total(out, sides):
     for d, s in sides:
         word = str(s.get('name') or '').strip().lower()
         side = 'Over' if word.startswith('over') else 'Under' if word.startswith('under') else None
-        rows.append((side, _half(s.get('strike')), d))
+        rows.append((side, _half(s.get('strike')), d, s))
     if {r[0] for r in rows} != {'Over', 'Under'} or rows[0][1] is None or rows[0][1] != rows[1][1] \
             or rows[0][1] <= 0:
         return
-    for side, point, d in rows:
-        _put(out['totals'], (side, point), d)
+    for side, point, d, s in rows:
+        _put(out, 'totals', (side, point), d, s)
 
 
 def tournament_ids(session, sport_keys) -> dict:
@@ -318,7 +326,7 @@ def _game(e, markets):
     if set(names) != {'home', 'away'} or start is None:
         return None
     found = lines(markets, list(names.values()))
-    if not any(found.values()):
+    if not any(found[k] for k in ('h2h', 'spreads', 'totals')):
         return None
     return {'home': names['home'], 'away': names['away'], 'start': start, 'lines': found}
 
@@ -386,6 +394,9 @@ def _replace(ev, found, teams, stamp):
             o = {k: v for k, v in extras.get((name, str(point) if point is not None else 'None'), {}).items()
                  if k in ('link', 'sid', 'bet_limit')}
             o.update({'name': name, 'price': str(odds)})
+            depth = found.get('depth', {}).get((key, name_point))
+            if depth is not None:
+                o['bet_limit'] = str(depth)  # ProphetX's own size beats the Odds API's.
             if point is not None:
                 o['point'] = str(point)
             outcomes.append(o)

@@ -234,6 +234,7 @@ class Runner:
         """source = "all": the Odds API scan (every venue, budget-spaced) runs first; its
         failure never stops the direct Kalshi/Polymarket/Novig feed."""
         try:
+            self.odds.live_report = self.live.report  # Direct prices + depth go into the scan.
             odds_status = odds_cycle(self.cfg, self.odds, self.store, self.deliver, self.logger)
             self.after_scan()
             return odds_status

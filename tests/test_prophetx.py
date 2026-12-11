@@ -106,6 +106,14 @@ class Parse(unittest.TestCase):
         self.assertIn(('Utah Jazz', Decimal('6.5')), got['spreads'])
         self.assertEqual(got['totals'][('Over', Decimal('222.5'))], 1 + Decimal(100) / 108)
 
+    def test_depth_at_the_best_price_becomes_the_bet_limit(self):
+        mk = [{'type': 'moneyline', 'selections': [[sel('Los Angeles Lakers', -150, qty=40),
+                                                    sel('Los Angeles Lakers', -160, qty=900)],
+                                                   [sel('Utah Jazz', 130, qty='12.5')]]}]
+        got = prophetx.lines(mk, ['Los Angeles Lakers', 'Utah Jazz'])
+        self.assertEqual(got['depth'][('h2h', 'Los Angeles Lakers')], Decimal('40'))  # The -150 level only.
+        self.assertEqual(got['depth'][('h2h', 'Utah Jazz')], Decimal('12.5'))
+
     def test_whole_lines_halves_and_empty_sides_are_skipped(self):
         got = prophetx.lines(MARKETS, ['Los Angeles Lakers', 'Utah Jazz'])
         self.assertNotIn(('Los Angeles Lakers', Decimal('-8')), got['spreads'])  # Can tie.
@@ -186,6 +194,7 @@ class Attach(unittest.TestCase):
         self.assertNotEqual(lakers['price'], '1.50')
         self.assertEqual(lakers['link'], 'https://www.prophetx.co/x')
         self.assertEqual({m['key'] for m in book['markets']}, {'h2h', 'spreads', 'totals'})
+        self.assertEqual(lakers['bet_limit'], '100')  # ProphetX's own depth, not the Odds API's.
 
     def test_nfl_is_not_read(self):
         opener = FakeOpener()

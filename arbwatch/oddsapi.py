@@ -622,6 +622,9 @@ class OddsTracker:
         self.gemini_fetch = gemini_fetch or gemini.public_fetch
         self.gemini_stats = None
         self.prophetx_session = prophetx_session
+        # source = "all": the direct feed's latest report (Kalshi/Polymarket US/Novig moneylines
+        # with order-book depth), set by `run` before each scan.
+        self.live_report = None
         self.prophetx_stats = None
         self.clock = clock or (lambda: time.time())
         self.client = client or Client(settings.api_key)
@@ -707,6 +710,7 @@ class OddsTracker:
                 pass
         if len(idle) == len(self.settings.sports):
             self.budget.spend(0, {})  # Space out even free checks.
+        self.add_direct(events, errors)
         arbs = self.evaluate(events, errors, self.clock())
         if events:
             self.last_events, self.last_scan_at = events, self.clock()
@@ -862,6 +866,17 @@ class OddsTracker:
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             errors['gemini'] = type(exc).__name__
             self.gemini_stats = {'games_found': 0, 'games_matched': 0}
+
+    def add_direct(self, events, errors):
+        """Free: the direct feed's seconds-old Kalshi/Polymarket US/Novig moneylines, with the
+        size for sale at that price as each side's bet limit, replace the Odds API's."""
+        if not (self.live_report and events):
+            return
+        from .freerefresh import overlay_direct
+        try:
+            self.direct_stats = {'games_matched': overlay_direct(events, self.live_report, self.settings.bet_venues)}
+        except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError) as exc:
+            errors['direct'] = type(exc).__name__
 
     def add_prophetx(self, events, errors, sport_keys=(), add_missing=False):
         """Free: ProphetX's own (fresher) prices replace the Odds API's on matching games.
