@@ -863,13 +863,17 @@ class OddsTracker:
             errors['gemini'] = type(exc).__name__
             self.gemini_stats = {'games_found': 0, 'games_matched': 0}
 
-    def add_prophetx(self, events, errors):
-        """Free: ProphetX's own (fresher) prices replace the Odds API's on matching games."""
+    def add_prophetx(self, events, errors, sport_keys=(), add_missing=False):
+        """Free: ProphetX's own (fresher) prices replace the Odds API's on matching games.
+        add_missing (free mode) also adds ProphetX games the events don't have yet."""
         s = self.settings
         try:
             session = self.prophetx_session or prophetx.session_for(
                 s.prophetx_access_key, s.prophetx_secret_key, s.prophetx_sandbox)
-            found = prophetx.fetch_games(session, [e.get('sport_key') for e in events if isinstance(e, dict)])
+            keys = [e.get('sport_key') for e in events if isinstance(e, dict)] + list(sport_keys)
+            found = prophetx.fetch_games(session, keys)
+            if add_missing:
+                events.extend(prophetx.missing_events(events, found))
             self.prophetx_stats = {'games_found': len(found),
                                    'games_matched': prophetx.attach(events, found, self.clock())}
         except prophetx.ProphetXError as exc:

@@ -291,7 +291,7 @@ def fetch_games(session, sport_keys) -> list[dict]:
             for e in chunk:
                 game = _game(e, _markets_for(markets, e['event_id']))
                 if game:
-                    games.append(game)
+                    games.append({**game, 'sport_key': key})
     return games
 
 
@@ -344,6 +344,29 @@ def attach(events: list, found: list, now: float) -> int:
         _replace(ev, cands[0]['lines'], teams, stamp)
         matched += 1
     return matched
+
+
+def missing_events(events: list, found: list) -> list:
+    """Bare Odds-API-style games for ProphetX games no event covers yet (free mode:
+    no Odds API scan to start from). Prices are added by attach()."""
+    have = set()
+    for ev in events:
+        try:
+            have.add((frozenset((norm(ev['home_team']), norm(ev['away_team']))), parse_time(ev['commence_time'])))
+        except (KeyError, TypeError, AttributeError):
+            continue
+    out = []
+    for g in found:
+        teams = frozenset((norm(g['home']), norm(g['away'])))
+        if not g.get('sport_key') or any(t == teams and s is not None and abs(s - g['start']) <= MATCH_WINDOW
+                                         for t, s in have):
+            continue
+        start = datetime.fromtimestamp(g['start'], timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        out.append({'id': f"free:{g['sport_key']}:{norm(g['away'])}@{norm(g['home'])}:{start}",
+                    'sport_key': g['sport_key'], 'commence_time': start,
+                    'home_team': g['home'], 'away_team': g['away'], 'bookmakers': []})
+        have.add((teams, g['start']))
+    return out
 
 
 def _replace(ev, found, teams, stamp):

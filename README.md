@@ -139,6 +139,14 @@ terms file and wording, so if Gemini changes them, alerts stop until they're re-
 totals, college and MLB stay paper-only. REST prices carry no size, so check the depth before betting. Football and three-way games stay out until their tie rules are checked.
 Each scan downloads a few MB from Gemini, since every game comes with its props attached.
 
+**Free refresh and free mode (0 credits).** While `run` goes, every 20 seconds arbwatch
+puts fresh ProphetX direct prices and the direct feed's Kalshi, Polymarket US and Novig
+moneylines on the last scan's games and looks for arbs again. With no scan in the last
+3 hours (scans off, or outside `scan_windows`), it starts from ProphetX's own NBA and NHL
+game list instead, so ProphetX vs Kalshi/Polymarket US/Novig arbs keep coming in for free.
+Needs `prophetx_direct = true` and `source = "all"`. FanDuel/DraftKings reference prices
+and props still need Odds API scans.
+
 **ProphetX direct prices (your own key, read only).** The Odds API's ProphetX prices can lag.
 Make a token in ProphetX (menu > API Integration > Create token; no approval needed), then set
 `prophetx_direct = true` with `prophetx_access_key` and `prophetx_secret_key` under `[oddsapi]`
