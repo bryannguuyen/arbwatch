@@ -558,7 +558,12 @@ uses pushed prices if its channel was confirmed before the REST snapshot it buil
 pushed change to a spread or total drops that one market until the next snapshot.
 
 Not yet: Gemini's stream needs an account-scoped key with time-based nonces (a master key is
-refused), and Novig's needs a subaccount *trading* key (the management key can't open it).
+refused), and Novig's needs a subaccount key (the management key can't open it).
+
+`python -m arbwatch keys --novig-stream-key` makes that Novig key for you: it opens one empty
+subaccount called "arbwatch-stream" with your management key and saves a `trading::read` key in
+`data/keys/novig-stream.pem`. That key can read prices but can't place orders, and no money moves.
+The Novig stream itself comes next.
 
 `python -m arbwatch streams` tries them for 20 seconds and says whether they're live.
 

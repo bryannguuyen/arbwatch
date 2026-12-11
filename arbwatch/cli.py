@@ -679,6 +679,30 @@ def setup_novig(cfg, config_path):
     return 0
 
 
+def novig_stream_key_command(cfg, config_path):
+    """Make the read-only Novig key the price stream needs. Moves no money."""
+    import tomllib
+    from . import accounts, novig_keys
+    with open(Path(config_path).expanduser(), 'rb') as f:
+        keys = accounts.keys_from(tomllib.load(f))
+    if keys.novig_env != 'production' or not keys.get('novig_key_id') or not keys.get('novig_private_key_file'):
+        print('Needs your Novig management key in [keys] (novig_key_id, novig_private_key_file) '
+              'with novig_env = "production". Run `keys` first to check it works.')
+        return 1
+    try:
+        key = accounts._read_pem(keys.get('novig_private_key_file'))
+        if key[0] != 'ed25519':
+            raise accounts.KeyCheckError('Novig key must be Ed25519')
+        meta = novig_keys.make_stream_key(key, keys.get('novig_key_id'), cfg.data_dir / 'keys')
+    except (accounts.KeyCheckError, novig_keys.NovigKeyError, ValueError, OSError) as exc:
+        print(f'Novig stream key not made: {exc}')
+        return 1
+    print(f"Read-only Novig stream key ready (scope {meta.get('scope')}). Saved in data/keys/"
+          f"{novig_keys.PEM} and {novig_keys.META}.\nIt can read prices only: it can't place orders "
+          "and no money was moved. Subaccount label: arbwatch-stream.")
+    return 0
+
+
 def keys_command(cfg, config_path, new_novig=False):
     """Check every venue key with one read-only call each; print cash. Never trades."""
     import tomllib
@@ -718,6 +742,8 @@ def main(argv=None):
     parser.add_argument("--market", help="Exact public market ticker or slug; never an account ID")
     parser.add_argument("--output", default="data/capture.json")
     parser.add_argument("--new-novig", action="store_true", help="keys: make an Ed25519 key for Novig")
+    parser.add_argument("--novig-stream-key", action="store_true",
+                        help="keys: make a read-only Novig key for the price stream")
     parser.add_argument("--yes-url", help="Optional YES-leg market URL for the delivery test")
     parser.add_argument("--no-url", help="Optional NO-leg market URL for the delivery test")
     parser.add_argument("--yes-venue", default="kalshi", choices=["kalshi", "polymarket_us", "novig"])
@@ -789,6 +815,8 @@ def main(argv=None):
             return tune_command(cfg)
         if args.command == "pilot":
             return pilot_command(cfg, args.config, args.action)
+        if args.command == "keys" and args.novig_stream_key:
+            return novig_stream_key_command(cfg, args.config)
         if args.command == "keys":
             return keys_command(cfg, args.config, args.new_novig)
         if args.command == "odds-sports":
