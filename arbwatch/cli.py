@@ -55,266 +55,330 @@ def daemon_context(cfg):
 
 def run(cfg, once=False):
     with daemon_context(cfg) as (stop, logger):
-        store = Store(cfg.data_dir / "arbwatch.db")
-        from .history import History
-        history = History(store.db)
-        failures = 0
-        history_healthy = True
-        last_ok = None
-        status = {}
-        logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
-        live = odds = None
-        from .paper import Paper
+        runner = Runner(cfg, stop, logger)
         try:
-            paper = Paper(cfg.data_dir / 'paper.db', cfg.paper)
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            paper = None
-            logger.warning('Paper trading off (%s)', type(exc).__name__)
+            return runner.loop(once)
+        finally:
+            runner.close()
 
-        def paper_take(items):
-            if paper is None or not items:
-                return
-            try:
-                for r in paper.record(items):
-                    logger.info('PAPER_TRADE %s', json.dumps(r))
-            except (OSError, sqlite3.Error, ValueError, ArithmeticError) as exc:
-                logger.warning('Paper trade failed (%s)', type(exc).__name__)
-        def paper_digest():
-            if paper is None or cfg.role != 'primary' or not cfg.ntfy_url:
-                return
-            try:
-                text = paper.daily_digest()
-                if text:
-                    from .notify import publish
-                    publish(cfg.ntfy_url, cfg.ntfy_token_env, text,
-                            {'Title': 'Arbwatch paper trading: daily summary', 'Priority': 'low'},
-                            auth_mode=cfg.ntfy_auth_mode)
-                    logger.info('PAPER_DIGEST sent')
-            except (OSError, sqlite3.Error, ValueError, ArithmeticError, RuntimeError) as exc:
-                logger.warning('Paper daily summary failed (%s)', type(exc).__name__)
 
-        def closing_take(groups):
-            try:
-                n = notify_hits(cfg, groups or [])
-                if n:
-                    logger.info('LINE_WATCH sent %d alert(s)', n)
-            except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
-                logger.warning('Line watch check failed (%s)', type(exc).__name__)
-            from .bets import track_closing
-            try:
-                n = track_closing(cfg.data_dir / "arbwatch.db", groups)
-                if n:
-                    logger.info('CLOSING_LINE updated %d logged bet(s)', n)
-            except (OSError, sqlite3.Error, ValueError, ArithmeticError, TypeError, KeyError) as exc:
-                logger.warning('Closing-line update failed (%s)', type(exc).__name__)
+class Runner:
+    """One `run` daemon: Odds API scans, the free direct feed, and the paper, shadow and
+    pilot steps that follow each find. Paper only: nothing here places a real order."""
+
+    def __init__(self, cfg, stop, logger):
+        self.cfg, self.stop, self.logger = cfg, stop, logger
+        self.store = Store(cfg.data_dir / "arbwatch.db")
+        from .history import History
+        self.history = History(self.store.db)
+        self.failures, self.history_healthy, self.last_ok, self.status = 0, True, None, {}
+        logger.info("Starting PAPER research daemon role=%s source=%s", cfg.role, cfg.source)
+        self.live = self.odds = self.shadow = self.refresher = None
+        self.paper = self._open_paper()
         if cfg.source in ('oddsapi', 'all'):
             from .oddsapi import OddsTracker
-            odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
-        shadow = None
-        if odds is not None and cfg.shadow.enabled:
+            self.odds = OddsTracker(cfg.oddsapi, cfg.limits, cfg.data_dir)
+        if self.odds is not None and cfg.shadow.enabled:
             from .shadow import Shadow
-            shadow = Shadow(cfg.data_dir / 'shadow.db', odds, cfg.shadow)
+            self.shadow = Shadow(cfg.data_dir / 'shadow.db', self.odds, cfg.shadow)
             logger.info('Shadow mode on: rechecking arbs after %s s (read only)', cfg.shadow.delays)
-
-        refresher = None
-        if odds is not None and (cfg.oddsapi.prophetx_direct or cfg.source == 'all'):
+        if self.odds is not None and (cfg.oddsapi.prophetx_direct or cfg.source == 'all'):
             from .freerefresh import FreeRefresh
-            refresher = FreeRefresh(odds)
-
-        def free_step():
-            """Between scans: fresh ProphetX + direct-feed prices on the last scan's games."""
-            if refresher is None or odds.fresh:
-                return
-            try:
-                alerts, found = refresher.run(live.report if live is not None else None)
-            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, AttributeError) as exc:
-                logger.warning('Free refresh failed (%s)', type(exc).__name__)
-                return
-            if found:
-                logger.info('Free refresh: %d arb(s) on fresh ProphetX/direct prices', len(found))
-                paper_take(found)
-                shadow_step(found)
-                pilot_step(found)
-            if alerts:
-                deliver(store.record(alerts, time.time(), cfg.cooldown_seconds, cfg.improvement,
-                                     deactivate_missing=False))
-
-        def shadow_step(new_arbs=()):
-            if shadow is None:
-                return
-            try:
-                shadow.add(new_arbs)
-                shadow.run_due()
-            except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
-                logger.warning('Shadow recheck failed (%s)', type(exc).__name__)
-        pilot_run = make_pilot(cfg, logger) if odds is not None and cfg.pilot.enabled else None
-
-        def pilot_step(new_arbs=()):
-            if pilot_run is None or not new_arbs:
-                return
-            try:
-                for r in pilot_run.take(new_arbs):
-                    logger.info('PILOT %s %s (%s)', r['status'], r['title'], r['reason'] or r['profit'])
-            except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
-                logger.warning('Pilot step failed (%s)', type(exc).__name__)
-            pilot_alert(cfg, pilot_run, logger)
+            self.refresher = FreeRefresh(self.odds)
+        self.pilot_run = make_pilot(cfg, logger) if self.odds is not None and cfg.pilot.enabled else None
         if cfg.source in ('live', 'all'):
             from .live import LiveTracker
-            live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
+            self.live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
 
-        def deliver(emitted):
-            for row_id, payload in emitted:
-                logger.info('%s %s', payload['kind'], json.dumps(payload))
-                if cfg.role == 'primary' and cfg.ntfy_url:
-                    if is_quiet(cfg.quiet_hours):
-                        store.delivery(row_id, 'quiet_hours')
-                        continue
-                    delivery_at = time.time()
-                    observed = payload.get('leg_observed_at') or [
-                        payload[key] for key in ('yes_observed_at', 'no_observed_at')]
-                    max_age = payload.get('max_age_seconds', cfg.limits.max_age_seconds)
-                    if (not all(-5 <= delivery_at - at <= max_age for at in observed)
-                            or delivery_at > payload.get('expires_at', float('inf'))):
-                        store.delivery(row_id, 'expired')
-                        continue
-                    try:
-                        send(cfg.ntfy_url, cfg.ntfy_token_env, payload, auth_mode=cfg.ntfy_auth_mode)
-                        store.delivery(row_id, 'sent')
-                    except Exception as exc:
-                        store.delivery(row_id, 'failed_or_unknown')
-                        logger.warning('Notification failed (%s)', type(exc).__name__)
+    def _open_paper(self):
+        from .paper import Paper
         try:
-            while not stop.is_set():
-                now = time.time()
-                paper_digest()
-                odds_status = None
-                if odds is not None and live is not None:
-                    # source = "all": the Odds API scan (every venue, budget-spaced) runs
-                    # first; its failure never stops the direct Kalshi/Polymarket/Novig feed.
-                    try:
-                        odds_status = odds_cycle(cfg, odds, store, deliver, logger)
-                        if odds.fresh:
-                            paper_take(getattr(odds, 'paper_candidates', []))
-                            closing_take(odds.report.get('groups'))
-                        shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
-                        pilot_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
-                        free_step()
-                    except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
-                        logger.warning('Odds API step failed (%s)', type(exc).__name__)
-                        odds_status = {'state': 'degraded', 'error': type(exc).__name__}
-                try:
-                    if odds is not None and live is None:
-                        status = odds_cycle(cfg, odds, store, deliver, logger)
-                        if odds.fresh:
-                            paper_take(getattr(odds, 'paper_candidates', []))
-                            closing_take(odds.report.get('groups'))
-                        shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
-                        pilot_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
-                        free_step()
-                        status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
-                        write_status(cfg.data_dir / "status.json", status)
-                        if once:
-                            print(json.dumps(status, indent=2))
-                            return 0 if status["state"] in ('ok', 'idle', 'waiting') else 1
-                        stop.wait(cfg.poll_seconds)
-                        continue
-                    if live is not None:
-                        books = live.poll()
-                    else:
-                        books = sources.demo(now) if cfg.source == "demo" else sources.snapshot(cfg.snapshot_path)
-                    now = time.time()
-                    if live:
-                        candidates = []
-                        for candidate in live.confirmed_candidates():
-                            candidates.append(candidate)
-                            paper_take([candidate])
-                            # Deliver immediately after this pair's recheck. Do
-                            # not wait for unrelated opportunities to be read.
-                            emitted = store.record([candidate], time.time(), cfg.cooldown_seconds,
-                                                   cfg.improvement, deactivate_missing=False)
-                            deliver(emitted)
-                        store.deactivate_keys(live.invalidated_keys - {c.key for c in candidates})
-                        # Keep dedup state through missing/stale feed evidence.
-                        # A known disappearance at tipoff is safe to deactivate.
-                        tracked_keys = {p.key for p in live.proposals} | {c.key for c in candidates}
-                        if live.report['state'] == 'idle':
-                            store.deactivate_missing(set(), scope='direct')
-                        elif live.report['state'] == 'ok' and not live.report['alert_blockers']:
-                            store.deactivate_missing(tracked_keys, scope='direct')
-                    else:
-                        candidates = scan(books, cfg.limits, now)
-                        emitted = store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement)
-                        deliver(emitted)
-                    now = time.time()
-                    if live:
-                        try:
-                            history.record(live, books, cfg.limits, now)
-                            history_healthy = True
-                        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
-                            history_healthy = False
-                            logger.warning('History unavailable (%s)', type(exc).__name__)
-                        try:  # Local /v4 odds feed history; no credits.
-                            oddsfeed.record_live(cfg.data_dir, live.report, now)
-                        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
-                            logger.warning('Odds feed history unavailable (%s)', type(exc).__name__)
-                    failures = failures + 1 if live and live.report['state'] == 'degraded' else 0
-                    if not live or live.report['markets_received']:
-                        last_ok = now
-                    usable = sum(usable_book(b, cfg.limits, now) for b in books)
-                    state = "ok" if usable >= 2 else "degraded"
-                    status = {"state": state, "role": cfg.role, "mode": "paper",
-                              "source": cfg.source, "heartbeat_at": now,
-                              "last_read_at": last_ok, "books": len(books),
-                              "usable_books": usable, "candidates": len(candidates),
-                              "history_recording": bool(live and history_healthy),
-                              "live_execution": False}
-                    if live:
-                        status.update({
-                            'state': live.report['state'], 'tracking': 'live_prices',
-                            'transport': 'public_rest', 'scope': live.report['scope'],
-                            'matched_games': live.report['matched_games'],
-                            'markets_received': live.report['markets_received'],
-                            'discovery_at': live.report['discovery_at'],
-                            'alert_blockers': live.report['alert_blockers'],
-                            'arbitrage_alerts_eligible': False,
-                            'conditional_alerts_enabled': live.report['conditional_alerts_enabled'],
-                            'alert_policy': cfg.live.alert_policy,
-                            'fee_profile': cfg.live.fee_profile,
-                            'eligible_games_at_evaluation': live.report['eligible_games_at_evaluation'],
-                            'preliminary_opportunities': live.report['preliminary_opportunities'],
-                            'confirmed_opportunities': len(candidates),
-                            'cycle_seconds': live.report.get('cycle_seconds'),
-                            'poll_delay_seconds': cfg.poll_seconds,
-                            'consecutive_failures': failures,
-                        })
-                except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
-                    failures += 1
-                    # Do not reset deduplication state when input is unavailable.
-                    logger.warning("Source unavailable (%s); no candidates emitted", type(exc).__name__)
-                    status = {"state": "degraded", "role": cfg.role, "mode": "paper",
-                              "source": cfg.source, "books": 0, "usable_books": 0, "candidates": 0,
-                              "heartbeat_at": now, "last_read_at": last_ok,
-                              "consecutive_failures": failures, "live_execution": False}
-                status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
-                if odds_status is not None:
-                    status['source'] = 'all'
-                    status['oddsapi'] = odds_status
-                write_status(cfg.data_dir / "status.json", status)
-                if once:
-                    print(json.dumps(status, indent=2))
-                    return 0 if status["state"] in ('ok', 'idle') else 1
-                stop.wait(min(60, cfg.poll_seconds * (2 ** min(failures, 5))))
-        finally:
-            store.close()
-            if paper is not None:
-                paper.close()
-            if shadow is not None:
-                shadow.close()
-            if pilot_run is not None:
-                pilot_run.close()
-            write_status(cfg.data_dir / "status.json", {**status, "state": "stopped",
-                                                        "heartbeat_at": time.time()})
-    return 0
+            return Paper(self.cfg.data_dir / 'paper.db', self.cfg.paper)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.logger.warning('Paper trading off (%s)', type(exc).__name__)
+            return None
+
+    # --- What happens to each find -------------------------------------------------
+
+    def paper_take(self, items):
+        if self.paper is None or not items:
+            return
+        try:
+            for r in self.paper.record(items):
+                self.logger.info('PAPER_TRADE %s', json.dumps(r))
+        except (OSError, sqlite3.Error, ValueError, ArithmeticError) as exc:
+            self.logger.warning('Paper trade failed (%s)', type(exc).__name__)
+
+    def paper_digest(self):
+        cfg = self.cfg
+        if self.paper is None or cfg.role != 'primary' or not cfg.ntfy_url:
+            return
+        try:
+            text = self.paper.daily_digest()
+            if text:
+                from .notify import publish
+                publish(cfg.ntfy_url, cfg.ntfy_token_env, text,
+                        {'Title': 'Arbwatch paper trading: daily summary', 'Priority': 'low'},
+                        auth_mode=cfg.ntfy_auth_mode)
+                self.logger.info('PAPER_DIGEST sent')
+        except (OSError, sqlite3.Error, ValueError, ArithmeticError, RuntimeError) as exc:
+            self.logger.warning('Paper daily summary failed (%s)', type(exc).__name__)
+
+    def closing_take(self, groups):
+        try:
+            n = notify_hits(self.cfg, groups or [])
+            if n:
+                self.logger.info('LINE_WATCH sent %d alert(s)', n)
+        except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+            self.logger.warning('Line watch check failed (%s)', type(exc).__name__)
+        from .bets import track_closing
+        try:
+            n = track_closing(self.cfg.data_dir / "arbwatch.db", groups)
+            if n:
+                self.logger.info('CLOSING_LINE updated %d logged bet(s)', n)
+        except (OSError, sqlite3.Error, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+            self.logger.warning('Closing-line update failed (%s)', type(exc).__name__)
+
+    def shadow_step(self, new_arbs=()):
+        if self.shadow is None:
+            return
+        try:
+            self.shadow.add(new_arbs)
+            self.shadow.run_due()
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
+            self.logger.warning('Shadow recheck failed (%s)', type(exc).__name__)
+
+    def pilot_step(self, new_arbs=()):
+        if self.pilot_run is None or not new_arbs:
+            return
+        try:
+            for r in self.pilot_run.take(new_arbs):
+                self.logger.info('PILOT %s %s (%s)', r['status'], r['title'], r['reason'] or r['profit'])
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
+            self.logger.warning('Pilot step failed (%s)', type(exc).__name__)
+        pilot_alert(self.cfg, self.pilot_run, self.logger)
+
+    def free_step(self):
+        """Between scans: fresh ProphetX + direct-feed prices on the last scan's games."""
+        if self.refresher is None or self.odds.fresh:
+            return
+        try:
+            alerts, found = self.refresher.run(self.live.report if self.live is not None else None)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, AttributeError) as exc:
+            self.logger.warning('Free refresh failed (%s)', type(exc).__name__)
+            return
+        if found:
+            self.logger.info('Free refresh: %d arb(s) on fresh ProphetX/direct prices', len(found))
+            self.paper_take(found)
+            self.shadow_step(found)
+            self.pilot_step(found)
+        if alerts:
+            self.deliver(self.store.record(alerts, time.time(), self.cfg.cooldown_seconds,
+                                           self.cfg.improvement, deactivate_missing=False))
+
+    def after_scan(self):
+        """Paper, closing lines, shadow and pilot on a fresh scan's finds, then the free refresh."""
+        fresh = getattr(self.odds, 'paper_candidates', []) if self.odds.fresh else []
+        if self.odds.fresh:
+            self.paper_take(fresh)
+            self.closing_take(self.odds.report.get('groups'))
+        self.shadow_step(fresh)
+        self.pilot_step(fresh)
+        self.free_step()
+
+    def deliver(self, emitted):
+        cfg = self.cfg
+        for row_id, payload in emitted:
+            self.logger.info('%s %s', payload['kind'], json.dumps(payload))
+            if cfg.role != 'primary' or not cfg.ntfy_url:
+                continue
+            if is_quiet(cfg.quiet_hours):
+                self.store.delivery(row_id, 'quiet_hours')
+                continue
+            if _expired(payload, cfg.limits.max_age_seconds, time.time()):
+                self.store.delivery(row_id, 'expired')
+                continue
+            try:
+                send(cfg.ntfy_url, cfg.ntfy_token_env, payload, auth_mode=cfg.ntfy_auth_mode)
+                self.store.delivery(row_id, 'sent')
+            except Exception as exc:
+                self.store.delivery(row_id, 'failed_or_unknown')
+                self.logger.warning('Notification failed (%s)', type(exc).__name__)
+
+    # --- The loop ------------------------------------------------------------------
+
+    def loop(self, once):
+        cfg = self.cfg
+        while not self.stop.is_set():
+            now = time.time()
+            self.paper_digest()
+            odds_status = self.combined_odds_step() if self.odds is not None and self.live is not None else None
+            if self.odds is not None and self.live is None:
+                code = self.odds_only_step(once)
+                if code is not None:
+                    return code
+                continue
+            self.status = self.feed_step(now)
+            self.status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
+            if odds_status is not None:
+                self.status['source'] = 'all'
+                self.status['oddsapi'] = odds_status
+            write_status(cfg.data_dir / "status.json", self.status)
+            if once:
+                print(json.dumps(self.status, indent=2))
+                return 0 if self.status["state"] in ('ok', 'idle') else 1
+            self.stop.wait(min(60, cfg.poll_seconds * (2 ** min(self.failures, 5))))
+        return 0
+
+    def combined_odds_step(self):
+        """source = "all": the Odds API scan (every venue, budget-spaced) runs first; its
+        failure never stops the direct Kalshi/Polymarket/Novig feed."""
+        try:
+            odds_status = odds_cycle(self.cfg, self.odds, self.store, self.deliver, self.logger)
+            self.after_scan()
+            return odds_status
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            self.logger.warning('Odds API step failed (%s)', type(exc).__name__)
+            return {'state': 'degraded', 'error': type(exc).__name__}
+
+    def odds_only_step(self, once):
+        """source = "oddsapi": one scan cycle. Returns an exit code when `once`, else None."""
+        cfg = self.cfg
+        try:
+            self.status = odds_cycle(cfg, self.odds, self.store, self.deliver, self.logger)
+            self.after_scan()
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            self.status = self._degraded(time.time(), exc)
+            self.status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
+            write_status(cfg.data_dir / "status.json", self.status)
+            if once:
+                print(json.dumps(self.status, indent=2))
+                return 1
+            self.stop.wait(min(60, cfg.poll_seconds * (2 ** min(self.failures, 5))))
+            return None
+        self.status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
+        write_status(cfg.data_dir / "status.json", self.status)
+        if once:
+            print(json.dumps(self.status, indent=2))
+            return 0 if self.status["state"] in ('ok', 'idle', 'waiting') else 1
+        self.stop.wait(cfg.poll_seconds)
+        return None
+
+    def feed_step(self, now):
+        """One read of the direct feed (or demo/snapshot books). Returns the status."""
+        try:
+            books = self.read_books(now)
+            candidates = self.emit(books)
+            now = time.time()
+            if self.live:
+                self.record_history(books, now)
+            self.failures = self.failures + 1 if self.live and self.live.report['state'] == 'degraded' else 0
+            if not self.live or self.live.report['markets_received']:
+                self.last_ok = now
+            return self.feed_status(books, candidates, now)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+            # Do not reset deduplication state when input is unavailable.
+            return self._degraded(now, exc)
+
+    def read_books(self, now):
+        if self.live is not None:
+            return self.live.poll()
+        return sources.demo(now) if self.cfg.source == "demo" else sources.snapshot(self.cfg.snapshot_path)
+
+    def emit(self, books):
+        cfg, store = self.cfg, self.store
+        if not self.live:
+            now = time.time()
+            candidates = scan(books, cfg.limits, now)
+            self.deliver(store.record(candidates, now, cfg.cooldown_seconds, cfg.improvement))
+            return candidates
+        candidates = []
+        for candidate in self.live.confirmed_candidates():
+            candidates.append(candidate)
+            self.paper_take([candidate])
+            # Deliver right after this pair's recheck; don't wait for unrelated ones.
+            self.deliver(store.record([candidate], time.time(), cfg.cooldown_seconds,
+                                      cfg.improvement, deactivate_missing=False))
+        store.deactivate_keys(self.live.invalidated_keys - {c.key for c in candidates})
+        # Keep dedup state through missing/stale feed evidence.
+        # A known disappearance at tipoff is safe to deactivate.
+        tracked_keys = {p.key for p in self.live.proposals} | {c.key for c in candidates}
+        if self.live.report['state'] == 'idle':
+            store.deactivate_missing(set(), scope='direct')
+        elif self.live.report['state'] == 'ok' and not self.live.report['alert_blockers']:
+            store.deactivate_missing(tracked_keys, scope='direct')
+        return candidates
+
+    def record_history(self, books, now):
+        try:
+            self.history.record(self.live, books, self.cfg.limits, now)
+            self.history_healthy = True
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
+            self.history_healthy = False
+            self.logger.warning('History unavailable (%s)', type(exc).__name__)
+        try:  # Local /v4 odds feed history; no credits.
+            oddsfeed.record_live(self.cfg.data_dir, self.live.report, now)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, sqlite3.Error) as exc:
+            self.logger.warning('Odds feed history unavailable (%s)', type(exc).__name__)
+
+    def feed_status(self, books, candidates, now):
+        cfg = self.cfg
+        usable = sum(usable_book(b, cfg.limits, now) for b in books)
+        status = {"state": "ok" if usable >= 2 else "degraded", "role": cfg.role, "mode": "paper",
+                  "source": cfg.source, "heartbeat_at": now,
+                  "last_read_at": self.last_ok, "books": len(books),
+                  "usable_books": usable, "candidates": len(candidates),
+                  "history_recording": bool(self.live and self.history_healthy),
+                  "live_execution": False}
+        if self.live:
+            status.update(self.live_status(len(candidates)))
+        return status
+
+    def live_status(self, confirmed):
+        report, cfg = self.live.report, self.cfg
+        return {
+            'state': report['state'], 'tracking': 'live_prices',
+            'transport': 'public_rest', 'scope': report['scope'],
+            'matched_games': report['matched_games'],
+            'markets_received': report['markets_received'],
+            'discovery_at': report['discovery_at'],
+            'alert_blockers': report['alert_blockers'],
+            'arbitrage_alerts_eligible': False,
+            'conditional_alerts_enabled': report['conditional_alerts_enabled'],
+            'alert_policy': cfg.live.alert_policy,
+            'fee_profile': cfg.live.fee_profile,
+            'eligible_games_at_evaluation': report['eligible_games_at_evaluation'],
+            'preliminary_opportunities': report['preliminary_opportunities'],
+            'confirmed_opportunities': confirmed,
+            'cycle_seconds': report.get('cycle_seconds'),
+            'poll_delay_seconds': cfg.poll_seconds,
+            'consecutive_failures': self.failures,
+        }
+
+    def _degraded(self, now, exc):
+        self.failures += 1
+        self.logger.warning("Source unavailable (%s); no candidates emitted", type(exc).__name__)
+        return {"state": "degraded", "role": self.cfg.role, "mode": "paper",
+                "source": self.cfg.source, "books": 0, "usable_books": 0, "candidates": 0,
+                "heartbeat_at": now, "last_read_at": self.last_ok,
+                "consecutive_failures": self.failures, "live_execution": False}
+
+    def close(self):
+        self.store.close()
+        for part in (self.paper, self.shadow, self.pilot_run):
+            if part is not None:
+                part.close()
+        write_status(self.cfg.data_dir / "status.json", {**self.status, "state": "stopped",
+                                                         "heartbeat_at": time.time()})
+
+
+def _expired(payload, default_max_age, delivery_at) -> bool:
+    """Stale legs or a passed expiry: the alert is not sent."""
+    observed = payload.get('leg_observed_at') or [
+        payload[key] for key in ('yes_observed_at', 'no_observed_at')]
+    max_age = payload.get('max_age_seconds', default_max_age)
+    return (not all(-5 <= delivery_at - at <= max_age for at in observed)
+            or delivery_at > payload.get('expires_at', float('inf')))
 
 
 def odds_cycle(cfg, odds, store, deliver, logger):

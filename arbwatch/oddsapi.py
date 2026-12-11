@@ -603,6 +603,16 @@ def gemini_blocked(arb, group, reviewed, now) -> bool:
             and not gemini.alertable(group, reviewed, now))
 
 
+def _momentum_row(m, prev_at, now) -> dict:
+    return {'venue': m.quote.venue, 'outcome': m.quote.outcome, 'odds': str(m.quote.odds),
+            'after_fees': str(round(m.effective_odds, 4)),
+            'fair_before': str(round(m.fair_before, 4)), 'fair_now': str(round(m.fair_now, 4)),
+            'fair_odds': str(round(1 / m.fair_now, 3)), 'move': str(round(m.move, 4)),
+            'ev': str(round(m.ev, 4)), 'stake': str(m.stake), 'url': m.quote.url,
+            'minutes_since_last_scan': round((now - prev_at) / 60, 1),
+            'age_seconds': round(now - m.quote.observed_at, 1)}
+
+
 class OddsTracker:
     """One scan per allowed call window. Writes data/oddsapi.json each scan."""
 
@@ -890,104 +900,29 @@ class OddsTracker:
         previous, prev_at = self.load_snapshot(now)
         snapshot = {}
         for g in found:
-            best = arbscan.best_quotes(g, scan, now)
-            implied = (sum((1 / e for _, e in best.values()), Decimal(0))
-                       if set(best) == set(g.outcomes) else None)
-            arb = arbscan.find_arb(g, scan, self.limits.max_cost, now)
-            ok = arb is not None and arbscan.qualifies(arb, self.limits.min_profit, self.limits.min_roi)
-            block = arbscan.blockers(g, scan, now)
-            if arb is not None and not ok:
-                block.append('below_min_profit_or_roi')
-            # Gemini legs alert only on reviewed rules (NBA/NHL pregame winners); else paper only.
-            gem = arb is not None and gemini_blocked(arb, g, reviewed, now)
-            if gem:
-                block.append('gemini_rules_unreviewed')
-            if ok and not s.alerts:
-                block.append('oddsapi_alerts_disabled')
-            if ok:
-                self.paper_candidates.append(arb)
-            if ok and s.alerts and not gem:
-                arbs.append(arb)
-            elif ok and s.alerts:
-                arbs.extend(self._arb_without_gemini(g, scan, now))
+            arb, ok, block, alerts = self._arb_for(g, scan, reviewed, now)
+            arbs.extend(alerts)
             ref, age = s.reference, s.max_quote_age_seconds
             fair = arbscan.fair_probabilities(g, ref, now, age, s.devig, s.fair_weights)
-            books = arbscan.signal_books(g, ref, now, age)
-            evs = []
-            if set(ref) & set(s.bet_venues):
-                # A bet venue in the reference: price it against the others only.
-                for venue in s.bet_venues:
-                    others = tuple(r for r in ref if r != venue)
-                    n = arbscan.signal_books(g, others, now, age)
-                    if others and n >= s.ev_min_books:
-                        evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age, s.devig, s.fair_weights), n,
-                                               self.limits.max_cost, now, s.ev_min, (venue,), others)
-                evs.sort(key=lambda b: b.ev, reverse=True)
-            elif books >= s.ev_min_books:
-                evs = arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min,
-                                      reference=ref)
+            evs = self._ev_for(g, scan, fair, now)
             if s.alerts and s.ev_alerts:
                 arbs.extend(b for b in evs if b.quote.venue != 'gemini' or gemini.alertable(g, reviewed, now))
             # Momentum: sharp (signal) books only, compared with the last scan.
             gid = arbscan.group_id(g)
             sharp = arbscan.fair_probabilities(g, s.signal_venues, now, age)
-            before = previous.get(gid)
-            moms = []
-            if before and sharp:
-                try:
-                    moms = arbscan.find_momentum(
-                        g, scan, sharp, {o: Decimal(v) for o, v in before['fair'].items()},
-                        {tuple(k.split('|', 1)): Decimal(v) for k, v in before['odds'].items()},
-                        prev_at, self.limits.max_cost, now, s.momentum_min, Decimal('0.001'))
-                except (ArithmeticError, ValueError, KeyError, TypeError, AttributeError):
-                    moms = []  # A damaged snapshot only skips momentum for this market.
+            moms = self._momentum_for(g, scan, sharp, previous.get(gid), prev_at, now)
             if s.alerts and s.momentum_alerts:
                 arbs.extend(moms)
             if sharp:
                 snapshot[gid] = {'fair': {o: str(p) for o, p in sharp.items()},
                                  'odds': {q.venue + '|' + q.outcome: str(q.odds) for q in g.quotes
                                           if q.venue in s.bet_venues}}
-            rows.append({
-                'gid': gid, 'event_id': g.event_id, 'sport': g.sport, 'title': g.title,
-                'commence_at': g.commence_at, 'market': g.label,
-                'best': {o: {'venue': q.venue, 'odds': str(q.odds),
-                             'after_fees': str(round(e, 4)), 'age_seconds': round(now - q.observed_at, 1),
-                             'url': q.url} for o, (q, e) in best.items()},
-                'signal': {q.outcome + ' @ ' + q.venue: str(q.odds) for q in g.quotes
-                           if q.venue in s.signal_venues},
-                # Every quote in the group, for the dashboard's odds-by-venue table.
-                'market_key': g.market, 'line': g.line,
-                'quotes': [{'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
-                            'after_fees': (str(round(scan.fees[q.venue].effective_odds(q.odds, now >= g.commence_at), 4))
-                                           if q.venue in s.bet_venues and q.venue in scan.fees else None),
-                            'age_seconds': round(now - q.observed_at, 1),
-                            'role': ('bet' if q.venue in s.bet_venues else
-                                     'dfs' if q.venue in s.dfs_venues else 'signal'),
-                            'bet_limit': (None if q.venue not in s.bet_venues or scan.limit_for(q) is None
-                                          else str(scan.limit_for(q))),
-                            'url': q.url if q.venue in s.bet_venues else None}
-                           for q in g.quotes],
-                'outcomes': list(g.outcomes),
-                'fair_probability': None if fair is None else {o: str(round(p, 4)) for o, p in fair.items()},
-                'implied_total_after_fees': None if implied is None else str(round(implied, 4)),
-                'arb': None if arb is None else arb.payload(),
-                'alert_eligible': ok and s.alerts, 'blockers': sorted(set(block)),
-                'ev': [{'venue': b.quote.venue, 'outcome': b.quote.outcome, 'odds': str(b.quote.odds),
-                        'after_fees': str(round(b.effective_odds, 4)),
-                        'fair_probability': str(round(b.fair_probability, 4)),
-                        'fair_odds': str(round(1 / b.fair_probability, 3)), 'books': b.books,
-                        'ev': str(round(b.ev, 4)), 'stake': str(b.stake), 'url': b.quote.url,
-                        'limit': None if scan.limit_for(b.quote) is None else str(scan.limit_for(b.quote)),
-                        'reference': list(b.reference),
-                        'age_seconds': round(now - b.quote.observed_at, 1)} for b in evs],
-                'momentum': [{'venue': m.quote.venue, 'outcome': m.quote.outcome, 'odds': str(m.quote.odds),
-                              'after_fees': str(round(m.effective_odds, 4)),
-                              'fair_before': str(round(m.fair_before, 4)), 'fair_now': str(round(m.fair_now, 4)),
-                              'fair_odds': str(round(1 / m.fair_now, 3)), 'move': str(round(m.move, 4)),
-                              'ev': str(round(m.ev, 4)), 'stake': str(m.stake), 'url': m.quote.url,
-                              'minutes_since_last_scan': round((now - prev_at) / 60, 1),
-                              'age_seconds': round(now - m.quote.observed_at, 1)} for m in moms],
-            })
+            row = self._row(g, scan, fair, now)
+            row.update({'arb': None if arb is None else arb.payload(),
+                        'alert_eligible': ok and s.alerts, 'blockers': sorted(set(block)),
+                        'ev': [self._ev_row(b, scan, now) for b in evs],
+                        'momentum': [_momentum_row(m, prev_at, now) for m in moms]})
+            rows.append(row)
         self.save_snapshot(snapshot, now)
         try:  # Line history for the price chart; best effort, no credits.
             from .linewatch import record_lines
@@ -1000,11 +935,116 @@ class OddsTracker:
         # Arbs first, then the closest-to-arb clean markets, then blocked ones.
         rows.sort(key=lambda r: (r['arb'] is None, not r['ev'], bool(r['blockers']) and r['arb'] is None,
                                  Decimal(r['implied_total_after_fees'] or 9)))
+        self.report = self._report(events, found, skipped, errors, rows, middles, prev_at, now)
+        write_status(self.data_dir / 'oddsapi.json', self.report)
+        return sorted(arbs, key=lambda a: a.profit, reverse=True)
+
+    def _arb_for(self, g, scan, reviewed, now):
+        """(best arb, qualifies, blockers, arbs to alert) for one market."""
+        s = self.settings
+        arb = arbscan.find_arb(g, scan, self.limits.max_cost, now)
+        ok = arb is not None and arbscan.qualifies(arb, self.limits.min_profit, self.limits.min_roi)
+        block = arbscan.blockers(g, scan, now)
+        if arb is not None and not ok:
+            block.append('below_min_profit_or_roi')
+        # Gemini legs alert only on reviewed rules (NBA/NHL pregame winners); else paper only.
+        gem = arb is not None and gemini_blocked(arb, g, reviewed, now)
+        if gem:
+            block.append('gemini_rules_unreviewed')
+        if ok and not s.alerts:
+            block.append('oddsapi_alerts_disabled')
+        if ok:
+            self.paper_candidates.append(arb)
+        alerts = []
+        if ok and s.alerts and not gem:
+            alerts = [arb]
+        elif ok and s.alerts:
+            alerts = self._arb_without_gemini(g, scan, now)
+        return arb, ok, block, alerts
+
+    def _ev_for(self, g, scan, fair, now) -> list:
+        s = self.settings
+        ref, age = s.reference, s.max_quote_age_seconds
+        if not set(ref) & set(s.bet_venues):
+            books = arbscan.signal_books(g, ref, now, age)
+            if books < s.ev_min_books:
+                return []
+            return arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min, reference=ref)
+        # A bet venue in the reference: price it against the others only.
+        evs = []
+        for venue in s.bet_venues:
+            others = tuple(r for r in ref if r != venue)
+            n = arbscan.signal_books(g, others, now, age)
+            if others and n >= s.ev_min_books:
+                evs += arbscan.find_ev(g, scan, arbscan.fair_probabilities(g, others, now, age, s.devig, s.fair_weights), n,
+                                       self.limits.max_cost, now, s.ev_min, (venue,), others)
+        evs.sort(key=lambda b: b.ev, reverse=True)
+        return evs
+
+    def _momentum_for(self, g, scan, sharp, before, prev_at, now) -> list:
+        if not (before and sharp):
+            return []
+        try:
+            return arbscan.find_momentum(
+                g, scan, sharp, {o: Decimal(v) for o, v in before['fair'].items()},
+                {tuple(k.split('|', 1)): Decimal(v) for k, v in before['odds'].items()},
+                prev_at, self.limits.max_cost, now, self.settings.momentum_min, Decimal('0.001'))
+        except (ArithmeticError, ValueError, KeyError, TypeError, AttributeError):
+            return []  # A damaged snapshot only skips momentum for this market.
+
+    def _row(self, g, scan, fair, now) -> dict:
+        """The board's row for one market (arb, EV and momentum are added by the caller)."""
+        s = self.settings
+        best = arbscan.best_quotes(g, scan, now)
+        implied = (sum((1 / e for _, e in best.values()), Decimal(0))
+                   if set(best) == set(g.outcomes) else None)
+        return {
+            'gid': arbscan.group_id(g), 'event_id': g.event_id, 'sport': g.sport, 'title': g.title,
+            'commence_at': g.commence_at, 'market': g.label,
+            'best': {o: {'venue': q.venue, 'odds': str(q.odds),
+                         'after_fees': str(round(e, 4)), 'age_seconds': round(now - q.observed_at, 1),
+                         'url': q.url} for o, (q, e) in best.items()},
+            'signal': {q.outcome + ' @ ' + q.venue: str(q.odds) for q in g.quotes
+                       if q.venue in s.signal_venues},
+            # Every quote in the group, for the dashboard's odds-by-venue table.
+            'market_key': g.market, 'line': g.line,
+            'quotes': [self._quote_row(q, g, scan, now) for q in g.quotes],
+            'outcomes': list(g.outcomes),
+            'fair_probability': None if fair is None else {o: str(round(p, 4)) for o, p in fair.items()},
+            'implied_total_after_fees': None if implied is None else str(round(implied, 4)),
+        }
+
+    def _quote_row(self, q, g, scan, now) -> dict:
+        s = self.settings
+        bet = q.venue in s.bet_venues
+        limit = scan.limit_for(q) if bet else None
+        return {'venue': q.venue, 'outcome': q.outcome, 'odds': str(q.odds),
+                'after_fees': (str(round(scan.fees[q.venue].effective_odds(q.odds, now >= g.commence_at), 4))
+                               if bet and q.venue in scan.fees else None),
+                'age_seconds': round(now - q.observed_at, 1),
+                'role': 'bet' if bet else 'dfs' if q.venue in s.dfs_venues else 'signal',
+                'bet_limit': None if limit is None else str(limit),
+                'url': q.url if bet else None}
+
+    @staticmethod
+    def _ev_row(b, scan, now) -> dict:
+        limit = scan.limit_for(b.quote)
+        return {'venue': b.quote.venue, 'outcome': b.quote.outcome, 'odds': str(b.quote.odds),
+                'after_fees': str(round(b.effective_odds, 4)),
+                'fair_probability': str(round(b.fair_probability, 4)),
+                'fair_odds': str(round(1 / b.fair_probability, 3)), 'books': b.books,
+                'ev': str(round(b.ev, 4)), 'stake': str(b.stake), 'url': b.quote.url,
+                'limit': None if limit is None else str(limit),
+                'reference': list(b.reference),
+                'age_seconds': round(now - b.quote.observed_at, 1)}
+
+    def _report(self, events, found, skipped, errors, rows, middles, prev_at, now) -> dict:
+        s = self.settings
         blockers = {}
         for r in rows:
             for b in r['blockers']:
                 blockers[b] = blockers.get(b, 0) + 1
-        self.report = {
+        return {
             'schema_version': 1, 'kind': 'ODDS_API_SCAN', 'source': 'oddsapi',
             'state': 'degraded' if errors else 'ok', 'updated_at': now,
             'sports': list(s.sports), 'markets': list(s.markets),
@@ -1024,8 +1064,6 @@ class OddsTracker:
             'next_call_at': self.budget.next_call_at() if s.auto_scan else None,
             'live_execution': False, 'groups': rows[:1500],  # Props add hundreds of markets.
         }
-        write_status(self.data_dir / 'oddsapi.json', self.report)
-        return sorted(arbs, key=lambda a: a.profit, reverse=True)
 
 
 def list_sports(client: Client) -> tuple[list, dict]:
