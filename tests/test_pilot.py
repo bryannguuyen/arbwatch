@@ -203,6 +203,36 @@ class RealNovigPaper(Base):
             self.assertIn(word, p.killed())
             self.assertEqual(p.db.execute('SELECT COUNT(*) FROM pilot_arbs').fetchone()[0], 1)
 
+    def test_partial_fok_fill_is_unknown_and_stops(self):
+        p = self.make(novig=FakeNovig('HALF'))
+        p.take([make_arb(), make_arb(event='e2')])
+        self.assertIn('part', p.killed())
+        self.assertEqual(p.db.execute('SELECT status FROM pilot_arbs').fetchone()[0], 'stopped')
+
+    def test_unexpected_error_after_a_real_fill_stops_and_keeps_the_record(self):
+        class Broken(pilot.Simulated):
+            def buy(self, leg, live):
+                raise KeyError('boom')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        venue = pilot.NovigPaper(FakeNovig('FILLED'), catalog_fetch, clock=lambda: NOW)
+        p = pilot.Pilot(Path(tmp.name) / 'p.db', pilot.PilotSettings(enabled=True), venue, sim=Broken(),
+                        clock=lambda: NOW)
+        self.addCleanup(p.close)
+        p.take([make_arb(), make_arb(event='e2')])
+        self.assertIn('unexpected', p.killed())
+        row = p.db.execute('SELECT status, cost FROM pilot_arbs').fetchone()
+        self.assertEqual(row[0], 'stopped')
+        self.assertGreater(D(row[1]), 0)  # The filled Novig leg is on the books.
+
+    def test_second_leg_without_cash_unwinds_instead_of_overspending(self):
+        p = self.make(Seq(0.99), novig=FakeNovig('FILLED', 'FILLED'))
+        with p.db:  # Kalshi cash gone after sizing (e.g. another arb settled first).
+            p.db.execute("INSERT INTO pilot_cash (venue, amount, effective_at, note) VALUES ('kalshi', '-50', 0, 'test')")
+        [r] = p.take([make_arb()])
+        self.assertIn(r['status'], ('skipped', 'unwound'))
+        self.assertGreaterEqual(p.cash()['kalshi'], 0)
+
     def test_live_and_unmatched_games_are_simulated(self):
         fake = FakeNovig()
         p = self.make(Seq(0.99, 0.99), novig=fake)
