@@ -44,6 +44,7 @@ class LiveSettings:
     novig_alerts: bool = False  # Also allow conditional Novig alerts.
     leagues: tuple = ('nba', 'nhl', 'nfl')  # Leagues to match; max_games caps the total, soonest first.
     in_play: bool = False  # Also watch games that already started (up to IN_PLAY_HOURS after tipoff).
+    kalshi_stream: bool = False  # Live Kalshi books over WebSocket (needs the Kalshi key in [keys]).
 
     @property
     def since_seconds(self):
@@ -131,6 +132,8 @@ class LiveTracker:
         self.settings, self.limits, self.data_dir = settings, limits, data_dir
         self.stop, self.clock = stop, clock
         self.fetch = fetch or PublicClient(stop)
+        self.stream = None  # KalshiStream, when [live] kalshi_stream is on.
+        self.stream_reads = Counter()
         self.matches = []
         self.discovery_at = None
         self.next_discovery = 0
@@ -172,6 +175,8 @@ class LiveTracker:
         matches.sort(key=lambda m: (m.start_at, m.key))
         stats['games_over_limit'] = stats.get('games_over_limit', 0) + max(0, len(matches) - self.settings.max_games)
         self.matches = matches[:self.settings.max_games]
+        if self.stream is not None:
+            self.stream.watch([m.kalshi['ticker'] for m in self.matches])
         current_ids = {m.polymarket['slug'] for m in self.matches}
         self._previous_exchange_times = {key: value for key, value in self._previous_exchange_times.items()
                                          if key in current_ids}
@@ -367,7 +372,10 @@ class LiveTracker:
     def read_market(self, venue, market):
         market_id = market['ticker'] if venue == 'kalshi' else market['slug']
         endpoint = '/orderbook' if venue == 'kalshi' else '/book'
-        response = self.fetch(BASES[venue] + '/markets/' + market_id + endpoint)
+        response = self.stream.response(market_id) if venue == 'kalshi' and self.stream else None
+        self.stream_reads['stream' if response else 'rest'] += venue == 'kalshi'
+        if response is None:  # Not provably current on the stream: ask REST.
+            response = self.fetch(BASES[venue] + '/markets/' + market_id + endpoint)
         metadata = Response('catalog:' + venue, self.discovery_at, self.discovery_at,
                             json.dumps({'market': market}))
         books = normalize(venue, market_id, metadata, response)
@@ -475,7 +483,9 @@ class LiveTracker:
     def empty_report(self, now, state, blocker):
         return {
             'schema_version': 1, 'kind': 'LIVE_REST_RESEARCH', 'state': state,
-            'updated_at': now, 'source': 'live', 'transport': 'public_rest',
+            'updated_at': now, 'source': 'live',
+            'transport': 'kalshi_websocket+public_rest' if self.stream else 'public_rest',
+            'kalshi_stream': dict(self.stream.status, reads=dict(self.stream_reads)) if self.stream else None,
             'scope': ' and '.join(LEAGUES[k].name for k in self.settings.leagues)
                      + (' pregame and in-play' if self.settings.in_play else ' pregame') + ' full-game winners',
             'discovery_at': self.discovery_at,

@@ -82,13 +82,14 @@ def load(path: str | Path) -> Config:
                             timing(live.get('min_seconds_to_start', 60)),
                             live.get('novig', False), live.get('novig_alerts', False),
                             tuple(live.get('leagues', ['nba', 'nhl', 'nfl'])) if isinstance(live.get('leagues', []), list) else (),
-                            live.get('in_play', False))
+                            live.get('in_play', False), live.get('kalshi_stream', False))
     from .leagues import LEAGUES
     if not settings.leagues or len(set(settings.leagues)) != len(settings.leagues) \
             or any(k not in LEAGUES for k in settings.leagues):
         raise ValueError('live.leagues must list some of: ' + ', '.join(LEAGUES))
-    if any(type(v) is not bool for v in (settings.novig, settings.novig_alerts, settings.in_play)):
-        raise ValueError('live.novig, live.novig_alerts and live.in_play must be true or false')
+    if any(type(v) is not bool for v in (settings.novig, settings.novig_alerts, settings.in_play,
+                                         settings.kalshi_stream)):
+        raise ValueError('live.novig, live.novig_alerts, live.in_play and live.kalshi_stream must be true or false')
     if settings.novig_alerts and not settings.novig:
         raise ValueError('live.novig_alerts requires live.novig = true')
     if (not 30 <= settings.discovery_seconds <= 300 or not 1 <= settings.horizon_hours <= 168
