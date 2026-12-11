@@ -171,7 +171,7 @@ def estimated_fees(book: Book, coef: Decimal, limit: int) -> list[Decimal]:
     return fees
 
 
-def catalog(fetch, path: str, max_pages: int = 10, league: str = 'NBA') -> list[dict]:
+def catalog(fetch, path: str, max_pages: int = 10, league: str = 'NBA', base: str = BASE) -> list[dict]:
     """Bounded complete pagination over `items` / `next` / `after`."""
     from urllib.parse import urlencode
     items, seen, token = [], set(), None
@@ -181,7 +181,7 @@ def catalog(fetch, path: str, max_pages: int = 10, league: str = 'NBA') -> list[
             params['marketType'] = 'MONEY'
         if token:
             params['after'] = token
-        data = fetch(BASE + path + '?' + urlencode(params)).json()
+        data = fetch(base + path + '?' + urlencode(params)).json()
         rows = data.get('items')
         if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
             raise ValueError('Malformed Novig catalog')

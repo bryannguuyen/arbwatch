@@ -93,6 +93,16 @@ daily_summary_hour = 22 # local hour for a once-a-day phone summary while `run` 
 # delays = [15, 45, 120]      # seconds after the scan found the arb
 # max_credits_per_day = 60    # each recheck is 1 Odds API credit (ProphetX legs are free with prophetx_direct)
 
+[pilot] # Optional. Practice auto-arbing on PLAY MONEY. Kalshi, Polymarket US and ProphetX legs are
+# simulated; Novig NBA/NHL pregame moneyline legs are real orders on Novig's paper exchange once
+# `python -m arbwatch pilot setup-novig` has run. `pilot` shows results, `pilot stop` is the kill switch.
+# enabled = true
+# bankroll = "200"            # split evenly over the 4 apps
+# max_per_arb = "20"          # both legs together
+# daily_loss_stop = "25"      # stops for the day after losing this much
+# max_arbs_per_day = 30
+# novig_paper = true          # false = simulate Novig legs too
+
 [keys] # Optional. Your own venue API keys, for `python -m arbwatch keys` (read only: checks the key, shows cash).
 # This file stays on your computer (config.toml is never uploaded). Never paste keys into chat.
 # kalshi_key_id = ""            # kalshi.com > Account & security > API keys
@@ -102,6 +112,8 @@ daily_summary_hour = 22 # local hour for a once-a-day phone summary while `run` 
 # novig_key_id = ""             # the key's UUID from Novig
 # novig_private_key_file = "~/arbwatch/data/keys/novig-ed25519.pem"  # made by `keys --new-novig`
 # novig_env = "paper"           # "paper" (play money, api.paper.novig.com) or "production"
+# novig_paper_key_id = ""       # pilot only: management key made on paper.novig.com > Profile > Settings > Novig API
+# novig_paper_private_key_file = "~/arbwatch/data/keys/novig-paper-mgmt.pem"  # the .pem it downloads
 # gemini_api_key = ""           # exchange.gemini.com/settings/api (Auditor or Trader role)
 # gemini_api_secret = ""
 # ProphetX keys live in [oddsapi] (prophetx_access_key / prophetx_secret_key).

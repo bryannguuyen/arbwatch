@@ -1,4 +1,5 @@
 import argparse
+from decimal import Decimal
 from contextlib import contextmanager
 import json
 import logging
@@ -123,6 +124,17 @@ def run(cfg, once=False):
                 shadow.run_due()
             except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
                 logger.warning('Shadow recheck failed (%s)', type(exc).__name__)
+        pilot_run = make_pilot(cfg, logger) if odds is not None and cfg.pilot.enabled else None
+
+        def pilot_step(new_arbs=()):
+            if pilot_run is None or not new_arbs:
+                return
+            try:
+                for r in pilot_run.take(new_arbs):
+                    logger.info('PILOT %s %s (%s)', r['status'], r['title'], r['reason'] or r['profit'])
+            except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
+                logger.warning('Pilot step failed (%s)', type(exc).__name__)
+            pilot_alert(cfg, pilot_run, logger)
         if cfg.source in ('live', 'all'):
             from .live import LiveTracker
             live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
@@ -162,6 +174,7 @@ def run(cfg, once=False):
                             paper_take(getattr(odds, 'paper_candidates', []))
                             closing_take(odds.report.get('groups'))
                         shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
+                        pilot_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
                     except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                         logger.warning('Odds API step failed (%s)', type(exc).__name__)
                         odds_status = {'state': 'degraded', 'error': type(exc).__name__}
@@ -172,6 +185,7 @@ def run(cfg, once=False):
                             paper_take(getattr(odds, 'paper_candidates', []))
                             closing_take(odds.report.get('groups'))
                         shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
+                        pilot_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
                         status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                         write_status(cfg.data_dir / "status.json", status)
                         if once:
@@ -271,6 +285,8 @@ def run(cfg, once=False):
                 paper.close()
             if shadow is not None:
                 shadow.close()
+            if pilot_run is not None:
+                pilot_run.close()
             write_status(cfg.data_dir / "status.json", {**status, "state": "stopped",
                                                         "heartbeat_at": time.time()})
     return 0
@@ -308,6 +324,94 @@ def odds_cycle(cfg, odds, store, deliver, logger):
     }
 
 
+def make_pilot(cfg, logger):
+    """Auto-arb pilot on play money; Novig legs go to Novig's paper exchange if set up."""
+    from . import pilot, novig_paper
+    venue = None
+    if cfg.pilot.novig_paper:
+        try:
+            client = novig_paper.trading_client(cfg.data_dir / 'keys')
+        except (OSError, ValueError, KeyError, IndexError):
+            client = None
+            logger.warning('Pilot: Novig paper trading key unreadable; Novig legs simulated')
+        if client is not None:
+            venue = pilot.NovigPaper(client)
+        else:
+            logger.info('Pilot: no Novig paper key yet (`pilot setup-novig`); Novig legs simulated')
+    logger.info('Pilot on (play money): $%s bankroll, $%s per arb, stops at -$%s a day',
+                cfg.pilot.bankroll, cfg.pilot.max_per_arb, cfg.pilot.daily_loss_stop)
+    return pilot.Pilot(cfg.data_dir / 'pilot.db', cfg.pilot, venue)
+
+
+def pilot_alert(cfg, p, logger):
+    """One phone alert when the kill switch trips."""
+    reason = p.killed()
+    if not reason or p.meta('kill_alerted') == reason:
+        return
+    p.set_meta('kill_alerted', reason)
+    logger.warning('PILOT STOPPED: %s', reason)
+    if cfg.role == 'primary' and cfg.ntfy_url:
+        from .notify import publish
+        try:
+            publish(cfg.ntfy_url, cfg.ntfy_token_env,
+                    f'The play-money auto-arb pilot stopped: {reason}. '
+                    'Run `python -m arbwatch pilot` to see why, `pilot resume` to restart.',
+                    {'Title': 'Arbwatch pilot stopped', 'Priority': 'high'}, auth_mode=cfg.ntfy_auth_mode)
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.warning('Pilot stop alert failed (%s)', type(exc).__name__)
+
+
+def pilot_command(cfg, config_path, action):
+    """`pilot [status|stop|resume|reset|csv|setup-novig]`. Play money only."""
+    from . import pilot, novig_paper
+    if action == 'setup-novig':
+        return setup_novig(cfg, config_path)
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    p = pilot.Pilot(cfg.data_dir / 'pilot.db', cfg.pilot)
+    try:
+        if action == 'stop':
+            p.stop()
+        elif action == 'resume':
+            p.resume()
+            p.set_meta('kill_alerted', None)
+        elif action == 'reset':
+            p.reset()
+        elif action == 'csv':
+            out = cfg.data_dir / 'pilot.csv'
+            out.write_text(pilot.to_csv(pilot.summary(p)), encoding='utf-8')
+            print(f'Saved {out}')
+            return 0
+        print(pilot.describe(pilot.summary(p)))
+        if not cfg.pilot.enabled:
+            print('[pilot] enabled = false in config.toml: `run` will not take arbs.')
+        return 0
+    finally:
+        p.close()
+
+
+def setup_novig(cfg, config_path):
+    import tomllib
+    from . import accounts, novig_paper, signing
+    with open(config_path, 'rb') as f:
+        keys = accounts.keys_from(tomllib.load(f))
+    key_id, key_file = keys.get('novig_paper_key_id'), keys.get('novig_paper_private_key_file')
+    if not key_id or not key_file:
+        print('Add novig_paper_key_id and novig_paper_private_key_file to [keys] first '
+              '(a management key made on paper.novig.com > Profile > Settings > Novig API).')
+        return 1
+    key = signing.load_private_key(Path(key_file).expanduser().read_text(encoding='ascii'))
+    mgmt = novig_paper.Client(key, key_id)
+    fund = (cfg.pilot.bankroll / 4).quantize(Decimal('1'))
+    try:
+        out = novig_paper.setup(mgmt, cfg.data_dir / 'keys', fund)
+    except novig_paper.NovigPaperError as exc:
+        print(f'Novig paper setup failed: {exc}')
+        return 1
+    print(f"Novig PAPER subaccount ready (play money). Trading key saved in data/keys/. "
+          f"Funding ${fund}: {out['transfer']}. Balance: {out['balance']}.")
+    return 0
+
+
 def keys_command(cfg, config_path, new_novig=False):
     """Check every venue key with one read-only call each; print cash. Never trades."""
     import tomllib
@@ -333,7 +437,10 @@ def keys_command(cfg, config_path, new_novig=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow", "pilot"])
+    parser.add_argument("action", nargs="?", default="status",
+                        choices=["status", "stop", "resume", "reset", "csv", "setup-novig"],
+                        help="pilot: what to do (default status)")
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
@@ -404,6 +511,8 @@ def main(argv=None):
             from . import shadow as shadow_mod
             print(shadow_mod.describe(shadow_mod.summary(cfg.data_dir / 'shadow.db')))
             return 0
+        if args.command == "pilot":
+            return pilot_command(cfg, args.config, args.action)
         if args.command == "keys":
             return keys_command(cfg, args.config, args.new_novig)
         if args.command == "odds-sports":

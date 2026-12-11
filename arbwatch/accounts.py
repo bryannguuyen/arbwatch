@@ -39,7 +39,11 @@ NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
 ENV = {'kalshi_key_id': 'KALSHI_KEY_ID', 'kalshi_private_key_file': 'KALSHI_PRIVATE_KEY_FILE',
        'polymarket_key_id': 'POLYMARKET_KEY_ID', 'polymarket_secret_key': 'POLYMARKET_SECRET_KEY',
        'novig_key_id': 'NOVIG_KEY_ID', 'novig_private_key_file': 'NOVIG_PRIVATE_KEY_FILE',
-       'gemini_api_key': 'GEMINI_API_KEY', 'gemini_api_secret': 'GEMINI_API_SECRET'}
+       # Management key made on paper.novig.com, only for `pilot setup-novig` (play money).
+       'novig_paper_key_id': 'NOVIG_PAPER_KEY_ID',
+       'novig_paper_private_key_file': 'NOVIG_PAPER_PRIVATE_KEY_FILE',
+       'gemini_api_key': 'GEMINI_API_KEY', 'gemini_api_secret': 'GEMINI_API_SECRET',
+       'gemini_account': 'GEMINI_ACCOUNT'}  # Master keys only; default "primary".
 
 
 class KeyCheckError(Exception):
@@ -100,7 +104,7 @@ def _send(venue, base, method, path, headers, body=b'', opener=None):
         with opener.open(req, timeout=10) as resp:
             raw = resp.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        raise KeyCheckError(f'{path}: HTTP {exc.code}{_hint(exc.code)}') from None
+        raise KeyCheckError(f'{path}: HTTP {exc.code}{_reason(exc)}{_hint(exc.code)}') from None
     except (urllib.error.URLError, OSError) as exc:
         raise KeyCheckError(f'{path}: {type(exc).__name__}') from None
     if len(raw) > MAX_BYTES:
@@ -109,6 +113,16 @@ def _send(venue, base, method, path, headers, body=b'', opener=None):
         return json.loads(raw.decode('utf-8'), parse_float=str)
     except (UnicodeDecodeError, ValueError):
         raise KeyCheckError(f'{path}: not JSON') from None
+
+
+def _reason(exc):
+    """The venue's short error code (e.g. Gemini's InvalidSignature). Never echoes a key."""
+    try:
+        body = json.loads(exc.read(4096).decode('utf-8'))
+    except (OSError, ValueError, UnicodeDecodeError, AttributeError, TypeError):
+        return ''
+    code = body.get('reason') or body.get('code') if isinstance(body, dict) else None
+    return f' {code}' if isinstance(code, str) and re.fullmatch(r'[A-Za-z_]{2,40}', code) else ''
 
 
 def _hint(code):
@@ -200,7 +214,11 @@ def novig(keys, opener=None, clock=time.time):
 
 def gemini(keys, opener=None, clock=time.time):
     path = '/v1/balances'
-    payload = base64.b64encode(json.dumps({'request': path, 'nonce': _ms(clock)}).encode())
+    body = {'request': path, 'nonce': _ms(clock)}
+    if str(keys.get('gemini_api_key') or '').startswith('master-'):
+        # A master key must name a sub-account, or Gemini answers 400 MissingAccounts.
+        body['account'] = keys.get('gemini_account') or 'primary'
+    payload = base64.b64encode(json.dumps(body).encode())
     data = _send('gemini', GEMINI, 'POST', path, {
         'Content-Type': 'text/plain', 'Cache-Control': 'no-cache',
         'X-GEMINI-APIKEY': keys.get('gemini_api_key'), 'X-GEMINI-PAYLOAD': payload.decode(),
