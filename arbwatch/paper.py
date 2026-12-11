@@ -107,7 +107,7 @@ def plan(item, now: float, settle_hours: float) -> dict | None:
         legs = [{'venue': l.quote.venue, 'outcome': l.quote.outcome, 'stake': l.stake,
                  'odds': l.effective_odds, 'limit': l.quote.bet_limit} for l in item.legs]
         return {'arb_key': item.key, 'market_key': f'odds|{g.event_id}|{g.market}|{g.line}',
-                'source': 'oddsapi', 'title': g.title, 'market': g.label,
+                'source': 'oddsapi', 'title': g.title, 'market': g.label, 'sport': g.sport,
                 'settle_at': g.commence_at + settle_hours * 3600, 'legs': legs,
                 'max_scale': None}  # Prices are quotes: size up to the bankroll rule.
     p = item.payload() if hasattr(item, 'payload') else item
@@ -124,9 +124,16 @@ def plan(item, now: float, settle_hours: float) -> dict | None:
     start = p.get('expires_at') or now
     return {'arb_key': getattr(item, 'key', None) or p['settlement_group'],
             'market_key': f"direct|{p['settlement_group']}", 'source': 'direct',
+            'sport': _direct_sport(p['settlement_group']),
             'title': p.get('title') or p['settlement_group'], 'market': 'moneyline',
             'settle_at': float(start) + settle_hours * 3600, 'legs': legs,
             'max_scale': Decimal(1)}  # Sized to the order book depth already.
+
+
+def _direct_sport(group):
+    """Odds API sport key for a direct-feed settlement group like 'nba:...'."""
+    return {'nba': 'basketball_nba', 'nhl': 'icehockey_nhl', 'nfl': 'americanfootball_nfl'}.get(
+        str(group).split(':', 1)[0])
 
 
 class Paper:
@@ -135,6 +142,10 @@ class Paper:
         self.db = sqlite3.connect(path, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute('PRAGMA table_info(paper_trades)')}
+        if 'sport' not in cols:  # Added Dec 11, 2026 for the results report; old rows stay NULL.
+            with self.db:
+                self.db.execute('ALTER TABLE paper_trades ADD COLUMN sport TEXT')
         if self.meta('bankroll') is None:
             self.reset(settings.bankroll)
 
@@ -333,9 +344,11 @@ class Paper:
         with self.db:
             self.db.execute(
                 'INSERT INTO paper_trades (market_key, arb_key, created_at, source, title, market, settle_at,'
-                ' status, reason, cost, slippage, profit, legs, winner) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                ' status, reason, cost, slippage, profit, legs, winner, sport)'
+                ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (p['market_key'], p['arb_key'], now, p['source'], p['title'], p['market'], p['settle_at'],
-                 status, reason, str(new_cost), str(slip), str(profit.quantize(CENT)), json.dumps(stored), winner))
+                 status, reason, str(new_cost), str(slip), str(profit.quantize(CENT)), json.dumps(stored), winner,
+                 p.get('sport')))
         return {'status': status, 'reason': reason, 'title': p['title'], 'cost': str(new_cost),
                 'profit': str(profit.quantize(CENT))}
 
@@ -384,6 +397,12 @@ class Paper:
             'series': series, 'settings': {k: None if v is None else str(v) for k, v in self.settings.__dict__.items()},
             'trades': [{**t, 'legs': t['legs']} for t in rows[-300:]][::-1],
         }
+
+    def report(self, now: float | None = None) -> dict:
+        """Breakdown by app, pair, league, market, timing and hour (see report.py)."""
+        from .report import build
+        self.settle(self.clock() if now is None else now)
+        return build(self.trades(), self.settings.settle_hours)
 
     def csv(self, now: float | None = None) -> str:
         """Spreadsheet: one row per arb, with running totals."""

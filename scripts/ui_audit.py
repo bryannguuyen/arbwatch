@@ -13,7 +13,7 @@ import argparse, json, sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 VIEWS = ['arbs','ev','panel','bookopt','parlay','fantasy','optimizer','slips','fscores','maker','mid','mom',
-         'disc','whale','near','all','screen','predicts','promo','watch','calc','paper','bets','status']
+         'disc','whale','near','all','screen','predicts','promo','watch','calc','paper','results','bets','status']
 AUDIT = r"""() => {
   const out = {};
   const de = document.documentElement;

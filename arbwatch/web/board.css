@@ -248,3 +248,5 @@ input.payout{width:110px;background:var(--panel2);border:1px solid var(--line2);
 @media (max-width:760px){.mini,.log-btn,.close,.x{min-height:36px}.close,.x{min-width:36px}}
 /* Phone: long titles wrapped to two lines and squeezed the Pre-game / In-play toggle. */
 @media (max-width:520px){.title-row{flex-wrap:wrap;row-gap:8px}.title-row h1{flex:1 1 auto;min-width:0;font-size:24px}.title-row .tabs{flex:1 0 100%}.title-row .tab{flex:1;white-space:nowrap}}
+/* Results tables on a phone: drop the Staked column so five columns fit. */
+@media (max-width:520px){.rtable th:nth-child(3),.rtable td:nth-child(3){display:none}.rtable td:first-child{overflow-wrap:anywhere}}

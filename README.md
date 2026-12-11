@@ -147,6 +147,10 @@ game list instead, so ProphetX vs Kalshi/Polymarket US/Novig arbs keep coming in
 Needs `prophetx_direct = true` and `source = "all"`. FanDuel/DraftKings reference prices
 and props still need Odds API scans.
 
+**Results report.** `python -m arbwatch report` (or the board's Results page) breaks your
+paper trades down by app, pair, league, market, pre-game vs in-play, hour and day. Arbs
+returning over 8% are counted apart as "suspect" (almost always a stale price).
+
 **ProphetX direct prices (your own key, read only).** The Odds API's ProphetX prices can lag.
 Make a token in ProphetX (menu > API Integration > Create token; no approval needed), then set
 `prophetx_direct = true` with `prophetx_access_key` and `prophetx_secret_key` under `[oddsapi]`

@@ -403,6 +403,8 @@ def make_server(cfg, port=8765, tracker_factory=None):
                               'quiet_hours': getattr(app.cfg, 'quiet_hours', '')}
                 elif path.path == '/api/paper':
                     result = app.paper('summary')
+                elif path.path == '/api/report':
+                    result = app.paper('report')
                 elif path.path == '/api/paper.csv':
                     return self.send_data(app.paper('csv').encode(), content_type='text/csv; charset=utf-8',
                                           download='arbwatch-paper-trades.csv')

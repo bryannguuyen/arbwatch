@@ -743,3 +743,51 @@ document.addEventListener('input', e => {
   if (e.target.id === 'mk-imp') { MK.improve = Math.max(0, Math.min(5, Math.round(Number(e.target.value) || 0))); renderList(); }
   if (e.target.id === 'mk-fee') { const v = Number(e.target.value); MK.fee = isFinite(v) ? Math.max(0, Math.min(0.07, v)) : 0.0175; renderList(); }
 });
+
+// ---------- Results (paper ledger broken down) ----------
+const RS = {data: null, loading: false, error: null};
+async function loadResults() {
+  RS.loading = true;
+  try {
+    const r = await (await fetch('/api/report', {cache: 'no-store'})).json();
+    if (r.ok === false) throw new Error(r.reason || 'Unavailable');
+    RS.data = r; RS.error = null;
+  } catch (e) { RS.error = e.message; }
+  RS.loading = false; renderList();
+}
+function resultsTable(title, rows) {
+  const body = rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.arbs)}</td><td>${money(Number(r.stake))}</td><td class="${Number(r.profit) >= 0 ? 'pos' : 'neg'}">${money(Number(r.profit), true)}</td><td>${r.roi == null ? '—' : pctTxt(Number(r.roi))}</td></tr>`).join('');
+  return `<section class="panel"><h3>${esc(title)}</h3>${rows.length ? `<table class="ptable rtable"><thead><tr><th></th><th>Arbs</th><th>Staked</th><th>Profit</th><th>Return</th></tr></thead><tbody>${body}</tbody></table>` : '<p class="note">None yet.</p>'}</section>`;
+}
+TOOLS.results = {
+  title: 'Results', noTabs: true,
+  count: () => RS.data ? RS.data.totals.placed || '' : '',
+  mount: () => {
+    if (!RS.loading) setTimeout(loadResults, 0);
+    return `<div class="tool"><p class="note">Your paper trades (fake money) broken down so you can see which apps, pairs, leagues and times actually make money. Arbs returning over 8% are counted apart as suspect: that's almost always a stale price, not a real edge.</p><p><button class="btn ghost" data-t="rrefresh" data-v="1">Refresh</button></p><div id="results"></div></div>`;
+  },
+  update() {
+    document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
+    const el = $('#results');
+    if (!el) return;
+    if (RS.error) { el.innerHTML = empty('Results unavailable', RS.error); return; }
+    const d = RS.data;
+    if (!d) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
+    if (!d.totals.placed) { el.innerHTML = empty('No paper trades yet', 'Leave run going during games. Every arb it finds is paper-traded and shows up here.'); return; }
+    const t = d.totals, c = d.clean, s = d.suspect;
+    const tile = (label, value, note, cls = '') => `<div class="tile"><small>${esc(label)}</small><b class="${cls}">${value}</b><span>${esc(note)}</span></div>`;
+    el.innerHTML = `<div class="tiles">
+      ${tile('Clean profit', money(Number(c.profit), true), `${c.arbs} arbs · ${c.roi == null ? '—' : pctTxt(Number(c.roi))} of ${money(Number(c.staked))} staked`, Number(c.profit) >= 0 ? 'pos' : 'neg')}
+      ${tile('Placed', esc(t.placed), `${t.settled} settled · ${t.open} open`)}
+      ${tile('Missed', esc(t.missed), 'Price moved before both bets (simulated)')}
+      ${tile('Suspect', esc(s.arbs), s.arbs ? `${money(Number(s.profit))} not counted` : 'None: good')}
+    </div>
+    ${resultsTable('By app (legs)', d.by_app)}${resultsTable('By pair', d.by_pair)}
+    ${resultsTable('Pre-game vs in-play', d.by_timing)}${resultsTable('By league', d.by_league)}
+    ${resultsTable('By market', d.by_market)}${resultsTable('By hour placed', d.by_hour)}${resultsTable('By day', d.by_day)}`;
+  },
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-t="rrefresh"]');
+  if (t) { e.stopPropagation(); loadResults(); }
+});
