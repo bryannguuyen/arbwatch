@@ -1,7 +1,9 @@
 """Gemini prediction-market prices over its websocket (read only).
 
-Needs an account-scoped Gemini key (starts `account-`) made with "Uses a time based
-nonce"; Auditor role is enough. Master keys are refused. We only subscribe to
+Book tickers are public data, so we connect without a key first. If Gemini refuses that
+handshake we try again signed with the account-scoped key (starts `account-`, made with
+"Uses a time based nonce"; Auditor role is enough), and keep switching on each refusal.
+We only subscribe to
 `{instrumentSymbol}@bookTicker`, Gemini's best bid / best ask for one contract, and
 never send an order method.
 
@@ -86,7 +88,8 @@ class GeminiStream:
         self.next_id = 1
         self.ws = None
         self.thread = None
-        self.status = {'state': 'starting', 'reconnects': 0, 'error': None, 'markets': 0}
+        self.signed = False  # Public first; a refused handshake flips this.
+        self.status = {'state': 'starting', 'reconnects': 0, 'error': None, 'markets': 0, 'auth': 'public'}
 
     def __repr__(self):
         return 'GeminiStream(key=<hidden>)'
@@ -124,6 +127,8 @@ class GeminiStream:
                 failures = 0
             except (wsclient.WebSocketError, Resync, OSError, ValueError, TypeError) as exc:
                 failures += 1
+                if 'handshake refused' in str(exc) or 'refused the key' in str(exc):
+                    self.signed = not self.signed and bool(self.api_key)
                 self._drop(str(exc) if isinstance(exc, (Resync, wsclient.WebSocketError)) else type(exc).__name__)
             # At least a second apart: each connection needs a larger nonce than the last.
             self.stop.wait(BACKOFF[min(failures, len(BACKOFF) - 1)] if failures else 1.1)
@@ -153,7 +158,9 @@ class GeminiStream:
         if not wanted:
             self.stop.wait(2)
             return
-        self.ws = ws = self.connect(self.url, auth_headers(self.api_key, self.api_secret, self.clock))
+        headers = auth_headers(self.api_key, self.api_secret, self.clock) if self.signed else {}
+        self.status['auth'] = 'signed' if self.signed else 'public'
+        self.ws = ws = self.connect(self.url, headers)
         ws.settimeout(PING_SECONDS)
         with self.lock:
             self.state.alive_at = self.clock()  # Connected; no price counts until its ticker arrives.

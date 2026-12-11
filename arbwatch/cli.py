@@ -72,7 +72,7 @@ def streams_command(cfg, seconds=20):
         print('No stream keys found: Kalshi needs kalshi_key_id + kalshi_private_key_file in [keys]; '
               'Polymarket US needs polymarket_key_id + polymarket_secret_key in [keys]; '
               'ProphetX needs prophetx_access_key + prophetx_secret_key in [oddsapi]; '
-              'Novig needs `keys --novig-stream-key`; Gemini needs an account- key in [keys].')
+              'Novig needs `keys --novig-stream-key`.')
         return 1
     print(f'Listening for {seconds} seconds...')
     stop.wait(seconds)
@@ -123,7 +123,7 @@ def _start_odds_streams(cfg, stop, logger):
         pages = gemini.fetch_pages(gemini.public_fetch, FREE_SPORTS)
         gm.watch(gemini.symbols(pages))
         print(f'Gemini: watching {len(gm.wanted)} NBA/NHL game-winner contract(s)')
-        out.append(('Gemini', gm, lambda st: f"{st['markets']} contract price(s)"))
+        out.append(('Gemini', gm, lambda st: f"{st['markets']} contract price(s), {st.get('auth')} connection"))
     return out
 
 
@@ -171,12 +171,8 @@ def start_gemini_stream(cfg, stop, logger):
         logger.warning('Gemini stream off: keys unreadable (%s)', type(exc).__name__)
         return None
     key, secret = keys.get('gemini_api_key'), keys.get('gemini_api_secret')
-    if not (key and secret):
-        logger.warning('Gemini stream off: add gemini_api_key and gemini_api_secret to [keys]')
-        return None
-    if not str(key).startswith('account-'):
-        logger.warning('Gemini stream off: needs an account- key with a time based nonce (master keys are refused)')
-        return None
+    if not (key and secret and str(key).startswith('account-')):
+        key = secret = ''  # Public book tickers only; signing needs an account- key.
     stream = gemini_stream.GeminiStream(key, secret, stop)
     stream.start()
     logger.info('Gemini live prices on (WebSocket, read only)')

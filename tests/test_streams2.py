@@ -137,6 +137,22 @@ class GeminiStreamTests(unittest.TestCase):
         self.assertIsNone(s.quote(BYU, 50.0 + gs.ALIVE_SECONDS + 1))
         self.assertIsNone(s.quote(USU, 50.0))
 
+    def test_refused_handshake_switches_between_public_and_signed(self):
+        stop, seen = threading.Event(), []
+
+        def connect(url, headers):
+            seen.append(sorted(headers))
+            if len(seen) >= 3:
+                stop.set()
+            raise ns.wsclient.WebSocketError('handshake refused: HTTP 500')
+        s = gs.GeminiStream('account-x', 'S', stop, connect=connect, clock=lambda: 50.0)
+        s.stop.wait = lambda t: stop.is_set()
+        s.watch([BYU])
+        s.run()
+        self.assertEqual(seen[0], [])
+        self.assertIn('X-GEMINI-SIGNATURE', seen[1])
+        self.assertEqual(seen[2], [])
+
 
 class FakeGemini:
     def __init__(self, quotes):
