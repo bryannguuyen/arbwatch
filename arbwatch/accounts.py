@@ -103,7 +103,7 @@ def _send(venue, base, method, path, headers, body=b'', opener=None):
         with opener.open(req, timeout=10) as resp:
             raw = resp.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        raise KeyCheckError(f'{path}: HTTP {exc.code}{_hint(exc.code)}') from None
+        raise KeyCheckError(f'{path}: HTTP {exc.code}{_reason(exc)}{_hint(exc.code)}') from None
     except (urllib.error.URLError, OSError) as exc:
         raise KeyCheckError(f'{path}: {type(exc).__name__}') from None
     if len(raw) > MAX_BYTES:
@@ -112,6 +112,16 @@ def _send(venue, base, method, path, headers, body=b'', opener=None):
         return json.loads(raw.decode('utf-8'), parse_float=str)
     except (UnicodeDecodeError, ValueError):
         raise KeyCheckError(f'{path}: not JSON') from None
+
+
+def _reason(exc):
+    """The venue's short error code (e.g. Gemini's InvalidSignature). Never echoes a key."""
+    try:
+        body = json.loads(exc.read(4096).decode('utf-8'))
+    except (OSError, ValueError, UnicodeDecodeError, AttributeError, TypeError):
+        return ''
+    code = body.get('reason') or body.get('code') if isinstance(body, dict) else None
+    return f' {code}' if isinstance(code, str) and re.fullmatch(r'[A-Za-z_]{2,40}', code) else ''
 
 
 def _hint(code):
