@@ -18,8 +18,10 @@ position, or Novig refusing the key or the location check.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_FLOOR
 import json
+import statistics
 import random
 import sqlite3
 import time
@@ -40,6 +42,10 @@ UNWIND_COST = {False: Decimal('0.03'), True: Decimal('0.06')}  # Share of leg 1 
 MAX_ROI = Decimal('0.08')  # Above this the price is almost surely stale.
 MIN_ARB = Decimal('2')
 HEDGE_SLACK = Decimal('0.08')  # Real Novig unwind pays at most 8 cents per $1 over even.
+ORDER_MODES = ('risky_first', 'together')
+# Timing columns added after the first release (older pilot.db files get them on open).
+MIGRATIONS = {'pilot_arbs': {'mode': 'TEXT', 'quote_age_ms': 'INTEGER', 'took_ms': 'INTEGER'},
+              'pilot_orders': {'ms': 'INTEGER'}}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pilot_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pilot_arbs (
@@ -65,6 +71,11 @@ class PilotSettings:
     max_arbs_per_day: int = 30
     novig_paper: bool = True  # Real orders on Novig's play-money exchange.
     settle_hours: float = 3
+    # "risky_first": the leg most likely to miss goes first, the second only after it fills
+    # (a miss on leg 1 costs nothing). "together": both legs at the same moment (faster, so
+    # leg 2's price has no time to move, but a miss on either leg means an unwind).
+    order_mode: str = 'risky_first'
+    self_tune: bool = True  # Use data/tuning.json (measured by shadow mode) for simulated legs.
 
 
 def load_settings(raw) -> PilotSettings:
@@ -75,7 +86,7 @@ def load_settings(raw) -> PilotSettings:
     unknown = set(table) - set(PilotSettings.__dataclass_fields__)
     if unknown:
         raise ValueError(f'Unknown [pilot] setting: {sorted(unknown)[0]}')
-    for name in ('enabled', 'novig_paper'):
+    for name in ('enabled', 'novig_paper', 'self_tune'):
         if type(table.get(name, False)) is not bool:
             raise ValueError(f'[pilot] {name} must be true or false')
 
@@ -90,9 +101,13 @@ def load_settings(raw) -> PilotSettings:
     hours = table.get('settle_hours', d.settle_hours)
     if type(hours) not in (int, float) or not 0.5 <= hours <= 48:
         raise ValueError('[pilot] settle_hours must be from 0.5 to 48')
+    mode = table.get('order_mode', d.order_mode)
+    if mode not in ORDER_MODES:
+        raise ValueError('[pilot] order_mode must be "risky_first" or "together"')
     return PilotSettings(table.get('enabled', False), dec('bankroll', '20', '100000'),
                          dec('max_per_arb', '2', '10000'), dec('daily_loss_stop', '1', '100000'),
-                         per_day, table.get('novig_paper', True), float(hours))
+                         per_day, table.get('novig_paper', True), float(hours), mode,
+                         table.get('self_tune', True))
 
 
 def _day(ts):
@@ -112,12 +127,15 @@ class Simulated:
     """A pretend order: fills with LEG_FILL odds and loses SLIPPAGE of its payout."""
     mode = 'sim'
 
-    def __init__(self, rand=random.random):
+    def __init__(self, rand=random.random, rates=None):
         self.rand = rand
+        # {live: (leg fill, slippage)}: tuned from shadow mode when available.
+        self.rates = rates or {live: (LEG_FILL[live], SLIPPAGE[live]) for live in (False, True)}
 
     def buy(self, leg, live):
-        filled = self.rand() < LEG_FILL[live]
-        payout = _cents(leg['stake'] * leg['odds'] * (1 - SLIPPAGE[live]))
+        fill, slip = self.rates[live]
+        filled = self.rand() < fill
+        payout = _cents(leg['stake'] * leg['odds'] * (1 - slip))
         return {'ok': filled, 'cost': leg['stake'], 'payout': payout, 'mode': self.mode,
                 'status': 'FILLED' if filled else 'MISSED', 'price': None, 'qty': None}
 
@@ -206,16 +224,42 @@ class NovigPaper:
         return r
 
 
+def priors(paper=None) -> dict:
+    """The starting estimates, in tuning.py's shape."""
+    miss = {False: 0.25, True: 0.5} if paper is None else {False: float(paper.miss_rate),
+                                                          True: float(paper.live_miss_rate)}
+    return {('live' if live else 'pregame'): {'leg_fill': LEG_FILL[live], 'slippage': float(SLIPPAGE[live]),
+                                              'miss_rate': miss[live]} for live in (False, True)}
+
+
+def tuned_rates(data) -> dict | None:
+    """Simulated() rates from a tuning.json, or None to keep the estimates."""
+    if not data:
+        return None
+    out = {}
+    for live in (False, True):
+        r = data['rates'].get('live' if live else 'pregame') or {}
+        out[live] = (float(r.get('leg_fill', LEG_FILL[live])),
+                     Decimal(str(r.get('slippage', SLIPPAGE[live]))))
+    return out
+
+
 # ---------- the pilot ----------
 class Pilot:
     def __init__(self, path, settings: PilotSettings, novig=None, sim=None, clock=time.time,
-                 rand=random.random):
+                 rand=random.random, rates=None):
         self.settings, self.clock, self.rand = settings, clock, rand
         self.novig = novig if settings.novig_paper else None
-        self.sim = sim or Simulated(rand)
+        self.sim = sim or Simulated(rand, rates)
         self.db = sqlite3.connect(path, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        for table, cols in MIGRATIONS.items():
+            have = {r['name'] for r in self.db.execute(f'PRAGMA table_info({table})')}
+            for col, kind in cols.items():
+                if col not in have:
+                    self.db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {kind}')
+        self.db.commit()
         if self.meta('bankroll') is None:
             self.reset()
 
@@ -323,13 +367,19 @@ class Pilot:
         live = now >= g.commence_at
         legs = self._route(arb, self._size(arb, self.cash(now)))
         settle_at = g.commence_at + self.settings.settle_hours * 3600
+        seen = [l.quote.observed_at for l in arb.legs if l.quote.observed_at]
         row = {'market_key': _market_key(arb), 'title': g.title, 'market': g.label, 'live': live,
-               'settle_at': settle_at, 'legs': legs}
+               'settle_at': settle_at, 'legs': legs, 'mode': self.settings.order_mode,
+               'started': time.monotonic(),
+               # How old the oldest price was when the bot acted on it.
+               'quote_age_ms': int(max(0, now - min(seen)) * 1000) if seen else None}
         if sum(l['stake'] for l in legs) < MIN_ARB:
             low = min(self.cash(now).items(), key=lambda kv: kv[1])
             return self._record(row, now, 'skipped', f'not enough cash (lowest: {low[0]} ${low[1]:.2f})')
         spent = []
         try:
+            if self.settings.order_mode == 'together':
+                return self._together(row, now, legs, live, spent)
             return self._legs(row, now, legs, live, spent)
         except Exception as exc:  # Keep a record of what was bought, then stop (fail closed).
             stop = exc if isinstance(exc, Stop) else Stop(
@@ -341,7 +391,7 @@ class Pilot:
             raise stop from None
 
     def _legs(self, row, now, legs, live, spent):
-        first = self._exec(legs[0]).buy(legs[0], live)
+        first = self._buy(legs[0], live)
         self._order(row, legs[0], first, now)
         if not first['ok']:
             return self._record(row, now, 'missed', f"{legs[0]['venue']} leg did not fill ({first['status']})")
@@ -353,7 +403,7 @@ class Pilot:
                      'status': 'NO_CASH', 'price': None, 'qty': None}
             self._order(row, legs[1], short, now)
             return self._unwind(row, now, legs[0], first, live)
-        second = self._exec(legs[1]).buy(legs[1], live)
+        second = self._buy(legs[1], live)
         self._order(row, legs[1], second, now)
         if second['ok']:
             return self._done(row, now, legs, (first, second))
@@ -361,6 +411,42 @@ class Pilot:
 
     def _exec(self, leg):
         return self.novig if leg.get('novig') else self.sim
+
+    def _buy(self, leg, live):
+        """One order, timed (ms from send to answer)."""
+        t = time.monotonic()
+        fill = self._exec(leg).buy(leg, live)
+        return {**fill, 'ms': int((time.monotonic() - t) * 1000)}
+
+    def _together(self, row, now, legs, live, spent):
+        """Both legs sent at the same moment. Both in: done. One in: unwind it. None: missed."""
+        if any(l['stake'] > self.cash(now)[l['venue']] for l in legs):
+            return self._record(row, now, 'skipped', 'not enough cash for both legs at once')
+        with ThreadPoolExecutor(max_workers=len(legs)) as pool:
+            futures = [pool.submit(self._buy, leg, live) for leg in legs]
+            results, error = [], None
+            for f in futures:  # Wait for every leg, even if one fails, so nothing is lost.
+                try:
+                    results.append(f.result())
+                except Exception as exc:  # noqa: BLE001 - recorded, then fail closed below
+                    results.append(None)
+                    error = error or exc
+        for leg, fill in zip(legs, results):
+            if fill is not None:
+                self._order(row, leg, fill, now)
+                if fill['ok']:
+                    spent.append((leg, fill))
+        if error is not None:
+            raise error
+        filled = [(l, f) for l, f in zip(legs, results) if f['ok']]
+        if len(filled) == len(legs):
+            return self._done(row, now, legs, tuple(results))
+        if not filled:
+            return self._record(row, now, 'missed', 'neither leg filled')
+        if len(filled) > 1:
+            raise Stop('more than one leg filled without the rest; check `pilot`')
+        leg, fill = filled[0]
+        return self._unwind(row, now, leg, fill, live)
 
     def _done(self, row, now, legs, fills):
         cost = sum(f['cost'] for f in fills)
@@ -377,7 +463,9 @@ class Pilot:
         return self._record(row, now, 'done', None, cost, profit, cash)
 
     def _unwind(self, row, now, leg, fill, live):
+        t = time.monotonic()
         out = self._exec(leg).unwind(leg, fill, live)
+        out = {**out, 'ms': int((time.monotonic() - t) * 1000)}
         self._order(row, {**leg, 'outcome': f"unwind {leg['outcome']}"},
                     {**out, 'cost': out['loss'] if out['mode'] == 'sim' else -out['refund_now']}, now)
         cash = [(leg['venue'], -fill['cost'], now, 'stake'),
@@ -397,19 +485,22 @@ class Pilot:
         self._orders.append((now, leg['venue'], fill.get('mode', 'sim'), leg['outcome'],
                              None if fill.get('price') is None else str(fill['price']), fill.get('qty'),
                              str(fill.get('cost', Decimal(0))), fill['status'], fill.get('order_id'),
-                             fill.get('detail')))
+                             fill.get('detail'), fill.get('ms')))
 
     def _record(self, row, now, status, reason, cost=Decimal(0), profit=Decimal(0), cash=()):
-        legs = [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in l.items() if k != 'novig'}
+        legs = [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in l.items()
+                 if k not in ('novig', 'started')}
                 for l in row['legs']]
+        took = int((time.monotonic() - row['started']) * 1000) if row.get('started') else None
         with self.db:
             cur = self.db.execute(
                 'INSERT INTO pilot_arbs (at, market_key, title, market, live, status, reason, cost, profit,'
-                ' legs, settle_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                ' legs, settle_at, mode, quote_age_ms, took_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (now, row['market_key'], row['title'], row['market'], int(row['live']), status, reason,
-                 str(_cents(cost)), str(profit), json.dumps(legs), row['settle_at']))
+                 str(_cents(cost)), str(profit), json.dumps(legs), row['settle_at'], row.get('mode'),
+                 row.get('quote_age_ms'), took))
             self.db.executemany('INSERT INTO pilot_orders (arb_id, at, venue, mode, outcome, price, qty, cost,'
-                                ' status, order_id, detail) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                                ' status, order_id, detail, ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                                 [(cur.lastrowid, *o) for o in getattr(self, '_orders', [])])
             self.db.executemany('INSERT INTO pilot_cash (venue, amount, effective_at, note) VALUES (?,?,?,?)',
                                 [(v, str(a), t, n) for v, a, t, n in cash])
@@ -451,7 +542,33 @@ def summary(p: Pilot, now=None) -> dict:
             'today_arbs': count, 'today_profit': pnl, 'cash_now': cash, 'cash_after_settle': later,
             'bankroll': Decimal(p.meta('bankroll')),
             'novig_orders': len(real), 'novig_filled': sum(o['status'] == 'FILLED' for o in real),
+            'timing': timing(tried, orders), 'by_mode': by_mode(tried),
             'arbs': arbs, 'orders': orders}
+
+
+def _median(values):
+    vals = [v for v in values if v is not None]
+    return int(statistics.median(vals)) if vals else None
+
+
+def timing(arbs, orders) -> dict:
+    """Medians in ms: price age when the bot acted, one order, a whole arb start to finish."""
+    return {'quote_age_ms': _median(a.get('quote_age_ms') for a in arbs),
+            'order_ms': _median(o.get('ms') for o in orders if not str(o['outcome']).startswith('unwind')),
+            'arb_ms': _median(a.get('took_ms') for a in arbs)}
+
+
+def by_mode(arbs) -> dict:
+    """risky_first vs together, once both have been tried: share with both legs in, profit."""
+    out = {}
+    for a in arbs:
+        m = out.setdefault(a.get('mode') or 'risky_first', {'tried': 0, 'done': 0, 'unwound': 0,
+                                                             'profit': Decimal(0)})
+        m['tried'] += 1
+        m['done'] += a['status'] == 'done'
+        m['unwound'] += a['status'] == 'unwound'
+        m['profit'] += Decimal(a['profit'])
+    return out
 
 
 def describe(s: dict) -> str:
@@ -464,8 +581,13 @@ def describe(s: dict) -> str:
              f"  Profit locked: ${s['profit']:.2f} on a ${s['bankroll']:.0f} bankroll. "
              f"Today: {s['today_arbs']} arbs, ${s['today_profit']:.2f}.",
              f"  Real Novig paper orders: {s['novig_orders']} sent, {s['novig_filled']} filled.",
+             _timing_line(s['timing']),
              '  Cash now: ' + ', '.join(f'{v} ${a:.2f}' for v, a in s['cash_now'].items()),
              '  After games settle: ' + ', '.join(f'{v} ${a:.2f}' for v, a in s['cash_after_settle'].items())]
+    if len(s['by_mode']) > 1:
+        for mode, m in sorted(s['by_mode'].items()):
+            lines.append(f"  {mode}: {m['tried']} tried, {m['done']} both in, {m['unwound']} unwound, "
+                         f"${m['profit']:.2f}")
     for status in ('unhedged', 'stopped'):
         if c.get(status):
             lines.append(f'  WARNING: {c[status]} arb(s) {status}. Check paper.novig.com.')
@@ -474,14 +596,23 @@ def describe(s: dict) -> str:
     return '\n'.join(lines)
 
 
+def _timing_line(t):
+    def ms(v):
+        return 'n/a' if v is None else f'{v / 1000:.1f} s' if v >= 1000 else f'{v} ms'
+    return (f"  Speed (median): prices {ms(t['quote_age_ms'])} old when the bot acted, "
+            f"{ms(t['order_ms'])} per order, {ms(t['arb_ms'])} per arb start to finish.")
+
+
 def to_csv(s: dict) -> str:
     import csv
     import io
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(['time', 'game', 'market', 'live', 'status', 'reason', 'cost', 'profit', 'legs'])
+    w.writerow(['time', 'game', 'market', 'live', 'status', 'reason', 'cost', 'profit', 'legs', 'order_mode',
+                'price_age_ms', 'took_ms'])
     for a in s['arbs']:
         legs = '; '.join(f"{l['venue']} {l['outcome']} ${l['stake']} @ {l['odds']}" for l in json.loads(a['legs']))
         w.writerow([datetime.fromtimestamp(a['at']).strftime('%Y-%m-%d %H:%M:%S'), a['title'], a['market'],
-                    'yes' if a['live'] else 'no', a['status'], a['reason'] or '', a['cost'], a['profit'], legs])
+                    'yes' if a['live'] else 'no', a['status'], a['reason'] or '', a['cost'], a['profit'], legs,
+                    a.get('mode') or '', a.get('quote_age_ms') or '', a.get('took_ms') or ''])
     return buf.getvalue()

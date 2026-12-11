@@ -125,6 +125,8 @@ class OddsSettings:
     prophetx_access_key: str = field(default='', repr=False)
     prophetx_secret_key: str = field(default='', repr=False)
     prophetx_sandbox: bool = False
+    # ProphetX pushes price changes over its WebSocket (needs prophetx_direct).
+    prophetx_stream: bool = False
     # Auto-scans only inside these local-time windows, as minutes after midnight:
     # ((1035, 1245),) = 5:15 PM to 8:45 PM. Empty = any time. Scan now ignores this.
     scan_windows: tuple = ()
@@ -183,7 +185,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
              'ev_reference', 'devig', 'fair_weights', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
              'middle_max_loss', 'middle_alerts', 'prophetx_direct', 'prophetx_access_key',
-             'prophetx_secret_key', 'prophetx_sandbox', 'scan_windows'}
+             'prophetx_secret_key', 'prophetx_sandbox', 'prophetx_stream', 'scan_windows'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -276,7 +278,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     if not middle_max_loss.is_finite() or not Decimal(0) <= middle_max_loss <= Decimal('0.25'):
         raise ValueError('oddsapi.middle_max_loss must be from "0" to "0.25" (0.05 = 5%)')
     for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts', 'middle_alerts',
-                 'prophetx_direct', 'prophetx_sandbox'):
+                 'prophetx_direct', 'prophetx_sandbox', 'prophetx_stream'):
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
@@ -333,7 +335,10 @@ def in_window(windows, ts) -> bool:
 def prophetx_settings(raw: dict, bet) -> dict:
     """prophetx_direct + its keys. The keys never leave this machine except to ProphetX."""
     out = {'prophetx_direct': raw.get('prophetx_direct', False),
-           'prophetx_sandbox': raw.get('prophetx_sandbox', False)}
+           'prophetx_sandbox': raw.get('prophetx_sandbox', False),
+           'prophetx_stream': raw.get('prophetx_stream', False)}
+    if out['prophetx_stream'] and not out['prophetx_direct']:
+        raise ValueError('oddsapi.prophetx_stream needs prophetx_direct = true')
     for name, env in (('prophetx_access_key', 'PROPHETX_ACCESS_KEY'), ('prophetx_secret_key', 'PROPHETX_SECRET_KEY')):
         value = os.environ.get(env) or raw.get(name, '')
         if not isinstance(value, str) or len(value) > 512 or (value and (
@@ -626,6 +631,8 @@ class OddsTracker:
         # with order-book depth), set by `run` before each scan.
         self.live_report = None
         self.prophetx_stats = None
+        self.prophetx_stream = None  # ProphetXStream, set by `run` when prophetx_stream is on.
+        self._px_raw = None  # Last REST snapshot of ProphetX games, reused while the stream is live.
         self.clock = clock or (lambda: time.time())
         self.client = client or Client(settings.api_key)
         self.budget = Budget(data_dir / 'oddsapi-budget.json', settings, clock)
@@ -886,7 +893,7 @@ class OddsTracker:
             session = self.prophetx_session or prophetx.session_for(
                 s.prophetx_access_key, s.prophetx_secret_key, s.prophetx_sandbox)
             keys = [e.get('sport_key') for e in events if isinstance(e, dict)] + list(sport_keys)
-            found = prophetx.fetch_games(session, keys)
+            found = self._prophetx_games(session, keys)
             if add_missing:
                 events.extend(prophetx.missing_events(events, found))
             self.prophetx_stats = {'games_found': len(found),
@@ -897,6 +904,18 @@ class OddsTracker:
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             errors['prophetx'] = type(exc).__name__
             self.prophetx_stats = {'games_found': 0, 'games_matched': 0}
+
+    def _prophetx_games(self, session, keys):
+        """REST every call without the stream. With it: a REST snapshot every REST_EVERY
+        seconds, and pushed price changes laid over it in between."""
+        from . import prophetx_stream
+        stream, raw, now = self.prophetx_stream, self._px_raw, self.clock()
+        if (stream is None or raw is None or not 0 <= now - raw['at'] < prophetx_stream.REST_EVERY
+                or not set(k for k in keys if k) <= raw['keys']):
+            raw = self._px_raw = prophetx.fetch_raw(session, keys, self.clock)
+            if stream is not None:
+                stream.watch(e['event_id'] for e, _, _ in raw['rows'])
+        return prophetx.build_games(raw, stream, now)
 
     def _arb_without_gemini(self, group, scan, now) -> list:
         """The best arb that leaves Gemini out, so an unreviewed Gemini leg can't hide a real one."""

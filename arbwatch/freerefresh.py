@@ -23,6 +23,7 @@ from .oddsapi import gemini_blocked, gemini_reviewed, groups
 from .oddsfeed import live_book
 
 REFRESH_SECONDS = 20
+FAST_SECONDS = 5  # With a live ProphetX stream: no ProphetX calls between snapshots.
 MAX_SCAN_AGE = 3 * 3600  # Past this the game list itself is too old to reuse.
 DIRECT = ('kalshi', 'polymarket_us', 'novig')
 SPORTS = {'basketball_nba': 'nba', 'icehockey_nhl': 'nhl', 'americanfootball_nfl': 'nfl'}
@@ -45,8 +46,12 @@ class FreeRefresh:
         s = self.tracker.settings
         return s.prophetx_direct and 'prophetx' in s.bet_venues
 
+    def interval(self, now):
+        stream = getattr(self.tracker, 'prophetx_stream', None)
+        return FAST_SECONDS if stream is not None and stream.live(now) else REFRESH_SECONDS
+
     def due(self, now):
-        return now - self.last_at >= REFRESH_SECONDS and (self.scan_usable(now) or self.free_mode())
+        return now - self.last_at >= self.interval(now) and (self.scan_usable(now) or self.free_mode())
 
     def run(self, live_report=None):
         """Returns (alert-ready arbs, every qualifying arb). Empty when not due."""
@@ -61,8 +66,11 @@ class FreeRefresh:
             t.add_prophetx(events, errors, sport_keys=FREE_SPORTS, add_missing=True)
         direct = overlay_direct(events, live_report, s.bet_venues) if live_report else 0
         alerts, found = find_arbs(t, events, self.clock())
-        self.stats = {'at': now, 'mode': 'scan' if scanned else 'free', 'games': len(events), 'prophetx': t.prophetx_stats, 'direct_games': direct,
-                      'arbs': len(found), 'errors': errors}
+        stream = getattr(t, 'prophetx_stream', None)
+        self.stats = {'at': now, 'mode': 'scan' if scanned else 'free', 'games': len(events),
+                      'prophetx': t.prophetx_stats, 'direct_games': direct, 'arbs': len(found),
+                      'errors': errors, 'every_seconds': self.interval(now),
+                      'prophetx_stream': dict(stream.status) if stream is not None else None}
         return alerts, found
 
 

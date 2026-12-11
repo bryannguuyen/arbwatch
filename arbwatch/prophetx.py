@@ -5,8 +5,9 @@ your ProphetX access key + secret key (made in the app: menu > API Integration >
 token), reads the full-game moneylines, spreads and totals for the leagues you scan, and
 puts them in place of the Odds API's ProphetX prices on the matching games. No credits.
 
-This module can only call the six endpoints in ALLOWED: log in, refresh, list tournaments,
-list games, read markets, read your cash balance. It has no way to place, change or cancel an order.
+This module can only call the endpoints in ALLOWED: log in, refresh, list tournaments,
+list games, read markets, read your cash balance, and set up the live price stream
+(prophetx_stream.py). It has no way to place, change or cancel an order.
 
 Fail closed: two-team games only; NBA, NHL and NCAAB only (NFL ties settle at a price
 under ProphetX's Dec 2026 rule, unreviewed here); .5 spreads and totals only (whole lines
@@ -29,7 +30,9 @@ PRODUCTION = 'https://cash.api.prophetx.co/partner'
 SANDBOX = 'https://api.sandbox.prophetx.dev/partner'
 ALLOWED = {('POST', '/auth/login'), ('POST', '/auth/refresh'), ('GET', '/mm/get_tournaments'),
            ('GET', '/mm/get_sport_events'), ('GET', '/v4/mm/get_multiple_markets'),
-           ('GET', '/v4/mm/get_balance')}
+           ('GET', '/v4/mm/get_balance'),
+           # Live price stream: where to connect, and which game channels to listen to.
+           ('GET', '/websocket/connection-config'), ('POST', '/v4/mm/websocket')}
 MAX_BYTES = 5_000_000
 TOKEN_LIFE = 8 * 60  # Access tokens last 10 minutes; refresh a little early.
 BATCH = 50  # get_multiple_markets takes up to 50 event ids.
@@ -70,20 +73,31 @@ class Session:
         self._last = None  # time.monotonic() of the last call
         self._token = self._refresh = None
         self._at = 0.0
+        self._lock = threading.RLock()  # `run` and the stream thread share one session.
 
     def __repr__(self):
         return f'Session(base={self.base!r}, keys=<hidden>)'
 
     def get(self, path, params=None):
+        return self._authed('GET', path, params=params)
+
+    def post(self, path, body, headers=None):
+        return self._authed('POST', path, body=body, headers=headers)
+
+    def _authed(self, method, path, params=None, body=None, headers=None):
+        with self._lock:
+            return self._authed_locked(method, path, params, body, headers)
+
+    def _authed_locked(self, method, path, params, body, headers):
         self._ensure_token()
         try:
-            return self._send('GET', path, params=params, token=self._token)
+            return self._send(method, path, params, body, self._token, headers)
         except ProphetXError as exc:
             if 'HTTP 401' not in str(exc):
                 raise
             self._token = None  # Expired early: log in once more, then give up.
             self._ensure_token()
-            return self._send('GET', path, params=params, token=self._token)
+            return self._send(method, path, params, body, self._token, headers)
 
     def _ensure_token(self):
         now = self.clock()
@@ -104,16 +118,16 @@ class Session:
             raise ProphetXError('ProphetX login gave no access token')
         self._token, self._at = token, now
 
-    def _send(self, method, path, params=None, body=None, token=None):
+    def _send(self, method, path, params=None, body=None, token=None, extra=None):
         if (method, path) not in ALLOWED:
             raise ProphetXError('Only ProphetX read-only endpoints are allowed')
         try:
-            return self._send_once(method, path, params, body, token)
+            return self._send_once(method, path, params, body, token, extra)
         except ProphetXError as exc:
             if 'HTTP 429' not in str(exc):
                 raise
             self.sleep(RETRY_WAIT)  # Over the per-second limit: wait, try once more.
-            return self._send_once(method, path, params, body, token)
+            return self._send_once(method, path, params, body, token, extra)
 
     def _pace(self):
         if self._last is not None:
@@ -122,7 +136,7 @@ class Session:
                 self.sleep(wait)
         self._last = time.monotonic()
 
-    def _send_once(self, method, path, params, body, token):
+    def _send_once(self, method, path, params, body, token, extra=None):
         self._pace()
         url = self.base + path
         if params:
@@ -135,6 +149,7 @@ class Session:
             headers['Content-Type'] = 'application/json'
         if token:
             headers['Authorization'] = f'Bearer {token}'
+        headers.update(extra or {})
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with self.opener.open(req, timeout=10) as resp:
@@ -181,17 +196,27 @@ def _half(value):
     return v if v.is_finite() and abs(v) % 1 == Decimal('0.5') else None
 
 
+def size(sel):
+    """Dollars you can stake at this price. ProphetX's `value` is that number; `quantity`
+    is the makers' original stake (it counts parts already filled), so it is only a
+    fallback for replies without `value`. None when unknown."""
+    raw = sel.get('value') if 'value' in sel else sel.get('quantity')
+    try:
+        out = Decimal(str(raw))
+    except (InvalidOperation, ValueError):
+        return None
+    return out if out.is_finite() else None
+
+
 def best(levels):
     """Highest available price on one side: (decimal odds, selection) or None."""
     out = None
     for s in levels if isinstance(levels, list) else []:
         if not isinstance(s, dict):
             continue
-        try:
-            if Decimal(str(s.get('quantity') or 0)) <= 0:
-                continue
-        except (InvalidOperation, ValueError):
-            continue
+        n = size(s)
+        if n is None or n <= 0:
+            continue  # Includes ProphetX's empty placeholder selection.
         d = decimal_odds(s.get('price'))
         if d is not None and (out is None or d > out[0]):
             out = (d, s)
@@ -227,16 +252,12 @@ def lines(markets, names) -> dict:
 
 
 def _put(out, kind, key, odds, sel=None):
-    """Keep the best price per side, and the resting size at that price as its bet limit.
-    ProphetX quotes quantity as dollars of stake (its orders use stake in USD)."""
+    """Keep the best price per side, and the dollars you can stake there as its bet limit."""
     table = out[kind]
     if key not in table or odds > table[key]:
         table[key] = odds
-        try:
-            qty = Decimal(str((sel or {}).get('quantity')))
-            out['depth'][(kind, key)] = qty if qty.is_finite() and qty > 0 else None
-        except (InvalidOperation, ValueError):
-            out['depth'][(kind, key)] = None
+        n = size(sel or {})
+        out['depth'][(kind, key)] = n if n is not None and n > 0 else None
 
 
 def _moneyline(out, sides, teams):
@@ -288,18 +309,46 @@ def tournament_ids(session, sport_keys) -> dict:
 
 def fetch_games(session, sport_keys) -> list[dict]:
     """Two-team games with their prices: {'home', 'away', 'start', 'lines'}."""
-    games = []
-    for key, tid in tournament_ids(session, sorted(set(sport_keys))).items():
+    return build_games(fetch_raw(session, sport_keys))
+
+
+def fetch_raw(session, sport_keys, clock=time.time) -> dict:
+    """One REST snapshot: {'at': when it started, 'keys', 'rows': [(event, markets, sport key)]}."""
+    at, rows = clock(), []
+    keys = sorted({k for k in sport_keys if k})
+    for key, tid in tournament_ids(session, keys).items():
         data = session.get('/mm/get_sport_events', {'tournament_id': tid})
         events = [e for e in (data.get('data') or {}).get('sport_events') or [] if _usable(e)]
         for i in range(0, len(events), BATCH):
             chunk = events[i:i + BATCH]
             ids = ','.join(str(e['event_id']) for e in chunk)
             markets = session.get('/v4/mm/get_multiple_markets', {'event_ids': ids}).get('data')
-            for e in chunk:
-                game = _game(e, _markets_for(markets, e['event_id']))
-                if game:
-                    games.append({**game, 'sport_key': key})
+            rows.extend((e, _markets_for(markets, e['event_id']), key) for e in chunk)
+    return {'at': at, 'keys': frozenset(keys), 'rows': rows}
+
+
+def build_games(raw, stream=None, now=None, rest_max_age=30) -> list[dict]:
+    """Games from a REST snapshot. With a live stream, pushed prices go on top; a game the
+    stream can't vouch for keeps its REST prices (stamped with their real age) only while
+    the snapshot is under rest_max_age seconds old, else it is left out."""
+    now = time.time() if now is None else now
+    games = []
+    for e, markets, key in raw['rows']:
+        at = raw['at']  # Prices are as old as the snapshot...
+        if stream is not None:
+            pushed = stream.since(e['event_id'], raw['at'], now)
+            if pushed is None:
+                if now - raw['at'] > rest_max_age:
+                    continue
+            else:
+                at = now  # ...unless the stream proves they are current.
+                from .prophetx_stream import overlay
+                markets = overlay(markets, pushed)
+                if markets is None:
+                    continue
+        game = _game(e, markets)
+        if game:
+            games.append({**game, 'sport_key': key, 'at': at})
     return games
 
 
@@ -334,7 +383,9 @@ def _game(e, markets):
 def attach(events: list, found: list, now: float) -> int:
     """Put ProphetX's own prices in place of the Odds API's on each matching game.
     Returns how many games matched."""
-    stamp = datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    def stamp_of(g):
+        at = min(g.get('at', now), now)
+        return datetime.fromtimestamp(at, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     index = {}
     for g in found:
         index.setdefault(frozenset((norm(g['home']), norm(g['away']))), []).append(g)
@@ -349,7 +400,7 @@ def attach(events: list, found: list, now: float) -> int:
             continue
         if len(cands) != 1:
             continue  # None, or two ProphetX games for one matchup: don't guess.
-        _replace(ev, cands[0]['lines'], teams, stamp)
+        _replace(ev, cands[0]['lines'], teams, stamp_of(cands[0]))
         matched += 1
     return matched
 

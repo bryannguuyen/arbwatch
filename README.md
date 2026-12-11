@@ -518,13 +518,46 @@ and `novig_paper_private_key_file`, then run `python -m arbwatch pilot setup-nov
 a paper subaccount with its own trading key (saved in `data/keys/`) and moves a quarter of the
 pilot bankroll into it. Novig also needs a location check from its phone app in the last 3 days.
 
+**Speed.** `[pilot] order_mode = "together"` sends both legs at the same moment instead of
+waiting for the risky leg to fill first. Leg 2's price gets no time to move, but a miss on
+either leg now means an unwind (with `risky_first`, a miss on leg 1 costs nothing). Every order
+is timed: `pilot` shows the median price age when the bot acted, time per order and per arb,
+and once both modes have been tried, how each one did.
+
+**Self-tuning.** The fill and slippage odds for simulated legs start as estimates. With
+`[pilot] self_tune = true` (the default) they follow what shadow mode measured on real arbs:
+`run` re-tunes on start and every hour. Guardrails: nothing changes under 10 rechecks, each
+number is blended with the old estimate (30 rechecks move it halfway), results are clamped,
+and only the shortest recheck delay counts. `python -m arbwatch tune` shows old vs new and
+suggests `[paper]` miss rates.
+
 ```
+python -m arbwatch tune             # re-tune from shadow mode and show old vs new
 python -m arbwatch pilot            # results, cash per app, kill switch state
 python -m arbwatch pilot stop       # kill switch on
 python -m arbwatch pilot resume     # kill switch off
 python -m arbwatch pilot csv        # data/pilot.csv
 python -m arbwatch pilot reset      # start the play bankroll over
 ```
+
+## Live price streams (read only)
+
+Two opt-in WebSocket streams cut the time from a price change to an arb on the board:
+
+- `[live] kalshi_stream = true`: Kalshi order books stay live (snapshot, then every change)
+  instead of being asked for every few seconds. Signed with your Kalshi key from `[keys]`.
+- `[oddsapi] prophetx_stream = true` (needs `prophetx_direct`): ProphetX pushes each game's
+  moneyline changes as they happen. A REST snapshot still comes every 30 s; while the stream
+  is live, the free refresh runs every 5 s instead of every 20 s.
+
+Both fail closed: a gap in Kalshi's message numbers, an error, or 12-15 s of silence drops
+the stream's books and `run` falls back to REST until it reconnects. A ProphetX game only
+uses pushed prices if its channel was confirmed before the REST snapshot it builds on, and a
+pushed change to a spread or total drops that one market until the next snapshot.
+
+`python -m arbwatch streams` tries both for 20 seconds and says whether they're live.
+
+Running all day on a free server in San Jose: see [docs/server.md](docs/server.md).
 
 ## Venue API keys (read only)
 

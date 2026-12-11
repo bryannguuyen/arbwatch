@@ -339,3 +339,87 @@ class PaperClient(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VenueSim:
+    """Simulated fills decided per venue, so threads can't swap the outcomes."""
+    def __init__(self, fills, boom=()):
+        self.fills, self.boom, self.unwound = fills, boom, []
+
+    def buy(self, leg, live):
+        if leg['venue'] in self.boom:
+            raise RuntimeError('network fell over')
+        ok = self.fills[leg['venue']]
+        payout = pilot._cents(leg['stake'] * leg['odds'])
+        return {'ok': ok, 'cost': leg['stake'] if ok else D(0), 'payout': payout if ok else D(0),
+                'mode': 'sim', 'status': 'FILLED' if ok else 'MISSED', 'price': None, 'qty': None}
+
+    def unwind(self, leg, fill, live):
+        self.unwound.append(leg['venue'])
+        loss = pilot._cents(fill['cost'] * D('0.03'))
+        return {'ok': True, 'hedged': True, 'loss': loss, 'refund_now': fill['cost'] - loss,
+                'refund_later': D(0), 'mode': 'sim', 'status': 'UNWOUND', 'price': None, 'qty': None}
+
+
+class Together(Base):
+    def make_together(self, fills, boom=(), clock=NOW):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        sim = VenueSim(fills, boom)
+        p = pilot.Pilot(Path(tmp.name) / 'pilot.db', pilot.PilotSettings(enabled=True, order_mode='together'),
+                        sim=sim, clock=lambda: clock, rand=Seq(0.1))
+        self.addCleanup(p.close)
+        return p, sim
+
+    def test_setting(self):
+        self.assertEqual(pilot.load_settings({'pilot': {'order_mode': 'together'}}).order_mode, 'together')
+        self.assertEqual(pilot.load_settings({}).order_mode, 'risky_first')
+        with self.assertRaises(ValueError):
+            pilot.load_settings({'pilot': {'order_mode': 'yolo'}})
+
+    def test_both_fill(self):
+        p, _ = self.make_together({'kalshi': True, 'novig': True}, clock=NOW + 2)
+        [r] = p.take([make_arb()])
+        self.assertEqual(r['status'], 'done')
+        arb = p.db.execute('SELECT * FROM pilot_arbs').fetchone()
+        self.assertEqual((arb['mode'], arb['quote_age_ms']), ('together', 2000))
+        self.assertIsNotNone(arb['took_ms'])
+        self.assertEqual(len([o for o in p.db.execute('SELECT ms FROM pilot_orders') if o['ms'] is not None]), 2)
+        s = pilot.summary(p)
+        self.assertEqual(s['timing']['quote_age_ms'], 2000)
+        self.assertIn('Speed (median): prices 2.0 s old', pilot.describe(s))
+
+    def test_one_miss_unwinds_the_filled_leg(self):
+        p, sim = self.make_together({'kalshi': False, 'novig': True})
+        [r] = p.take([make_arb()])
+        self.assertEqual(r['status'], 'unwound')
+        self.assertEqual(sim.unwound, ['novig'])
+        self.assertEqual(sum(p.cash(float('inf')).values()), D('200') + D(r['profit']))
+
+    def test_both_miss_costs_nothing(self):
+        p, sim = self.make_together({'kalshi': False, 'novig': False})
+        [r] = p.take([make_arb()])
+        self.assertEqual(r['status'], 'missed')
+        self.assertEqual(sum(p.cash(float('inf')).values()), D('200'))
+
+    def test_error_on_one_leg_after_the_other_filled_stops(self):
+        p, _ = self.make_together({'kalshi': True, 'novig': True}, boom=('novig',))
+        self.assertEqual(p.take([make_arb()]), [])
+        self.assertTrue(p.killed())
+        arb = p.db.execute('SELECT * FROM pilot_arbs').fetchone()
+        self.assertEqual(arb['status'], 'stopped')
+        self.assertGreater(D(arb['cost']), 0)  # The Kalshi leg that filled is on the record.
+
+    def test_old_database_gets_the_new_columns(self):
+        import sqlite3
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / 'pilot.db'
+        old = pilot.SCHEMA
+        db = sqlite3.connect(path)
+        db.executescript(old)
+        db.close()
+        p = pilot.Pilot(path, pilot.PilotSettings(enabled=True), clock=lambda: NOW)
+        self.addCleanup(p.close)
+        cols = {r['name'] for r in p.db.execute('PRAGMA table_info(pilot_arbs)')}
+        self.assertTrue({'mode', 'quote_age_ms', 'took_ms'} <= cols)
