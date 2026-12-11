@@ -65,12 +65,15 @@ class FreeRefresh:
         if self.free_mode():
             t.add_prophetx(events, errors, sport_keys=FREE_SPORTS, add_missing=True)
         direct = overlay_direct(events, live_report, s.bet_venues) if live_report else 0
+        if getattr(t, 'gemini_stream', None) is not None:
+            t.refresh_gemini(events, errors)
         alerts, found = find_arbs(t, events, self.clock())
         stream = getattr(t, 'prophetx_stream', None)
         self.stats = {'at': now, 'mode': 'scan' if scanned else 'free', 'games': len(events),
                       'prophetx': t.prophetx_stats, 'direct_games': direct, 'arbs': len(found),
                       'errors': errors, 'every_seconds': self.interval(now),
-                      'prophetx_stream': dict(stream.status) if stream is not None else None}
+                      'prophetx_stream': dict(stream.status) if stream is not None else None,
+                      'gemini': t.gemini_stats if getattr(t, 'gemini_stream', None) is not None else None}
         return alerts, found
 
 
