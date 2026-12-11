@@ -542,10 +542,12 @@ python -m arbwatch pilot reset      # start the play bankroll over
 
 ## Live price streams (read only)
 
-Two opt-in WebSocket streams cut the time from a price change to an arb on the board:
+Opt-in WebSocket streams cut the time from a price change to an arb on the board:
 
 - `[live] kalshi_stream = true`: Kalshi order books stay live (snapshot, then every change)
   instead of being asked for every few seconds. Signed with your Kalshi key from `[keys]`.
+- `[live] polymarket_stream = true`: same for Polymarket US (it sends the whole top of book on
+  every change). Signed with your Polymarket US key from `[keys]`.
 - `[oddsapi] prophetx_stream = true` (needs `prophetx_direct`): ProphetX pushes each game's
   moneyline changes as they happen. A REST snapshot still comes every 30 s; while the stream
   is live, the free refresh runs every 5 s instead of every 20 s.
@@ -555,7 +557,10 @@ the stream's books and `run` falls back to REST until it reconnects. A ProphetX 
 uses pushed prices if its channel was confirmed before the REST snapshot it builds on, and a
 pushed change to a spread or total drops that one market until the next snapshot.
 
-`python -m arbwatch streams` tries both for 20 seconds and says whether they're live.
+Not yet: Gemini's stream needs an account-scoped key with time-based nonces (a master key is
+refused), and Novig's needs a subaccount *trading* key (the management key can't open it).
+
+`python -m arbwatch streams` tries them for 20 seconds and says whether they're live.
 
 Running all day on a free server in San Jose: see [docs/server.md](docs/server.md).
 

@@ -71,11 +71,12 @@ def streams_command(cfg, seconds=20):
     logger = logging.getLogger('arbwatch.streams')
     stop = threading.Event()
     kalshi = start_kalshi_stream(cfg, stop, logger)
-    if kalshi is not None:
+    poly = start_poly_stream(cfg, stop, logger)
+    if kalshi is not None or poly is not None:
         tracker = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
+        tracker.streams = {v: s for v, s in (('kalshi', kalshi), ('polymarket_us', poly)) if s is not None}
         tracker.discover()
-        kalshi.watch([m.kalshi['ticker'] for m in tracker.matches])
-        print(f'Kalshi: watching {len(tracker.matches)} game(s) from the direct feed')
+        print(f'Kalshi/Polymarket US: watching {len(tracker.matches)} game(s) from the direct feed')
     px = None
     o = cfg.oddsapi
     if o.prophetx_access_key and o.prophetx_secret_key:
@@ -84,8 +85,9 @@ def streams_command(cfg, seconds=20):
         raw = prophetx.fetch_raw(session, FREE_SPORTS)
         px.watch(e['event_id'] for e, _, _ in raw['rows'])
         print(f"ProphetX: watching {len(raw['rows'])} NBA/NHL game(s)")
-    if kalshi is None and px is None:
+    if kalshi is None and poly is None and px is None:
         print('No stream keys found: Kalshi needs kalshi_key_id + kalshi_private_key_file in [keys]; '
+              'Polymarket US needs polymarket_key_id + polymarket_secret_key in [keys]; '
               'ProphetX needs prophetx_access_key + prophetx_secret_key in [oddsapi].')
         return 1
     print(f'Listening for {seconds} seconds...')
@@ -97,6 +99,12 @@ def streams_command(cfg, seconds=20):
         ok &= live
         print(f"Kalshi stream: {'LIVE' if live else 'NOT live'}, {st['markets']} order book(s), "
               f"reconnects {st['reconnects']}" + (f", last error: {st['error']}" if st['error'] else ''))
+    if poly is not None:
+        st = poly.status
+        live = poly.state.alive_at is not None and time.time() - poly.state.alive_at < 15
+        ok &= live
+        print(f"Polymarket US stream: {'LIVE' if live else 'NOT live'}, {st['markets']} order book(s), "
+              f"reconnects {st['reconnects']}" + (f", last error: {st['error']}" if st['error'] else ''))
     if px is not None:
         st = px.status
         ok &= px.live()
@@ -105,6 +113,26 @@ def streams_command(cfg, seconds=20):
               + (f", last error: {st['error']}" if st['error'] else ''))
     stop.set()
     return 0 if ok else 1
+
+
+def start_poly_stream(cfg, stop, logger):
+    """Live Polymarket US books over WebSocket, signed with the [keys] Polymarket US key."""
+    import tomllib
+    from . import accounts, poly_stream
+    try:
+        with open(cfg.path, 'rb') as f:
+            keys = accounts.keys_from(tomllib.load(f))
+        if not (keys.get('polymarket_key_id') and keys.get('polymarket_secret_key')):
+            logger.warning('Polymarket US stream off: add polymarket_key_id and polymarket_secret_key to [keys]')
+            return None
+        seed = poly_stream.seed(keys.get('polymarket_secret_key'))
+    except (OSError, ValueError) as exc:
+        logger.warning('Polymarket US stream off: key unreadable (%s)', type(exc).__name__)
+        return None
+    stream = poly_stream.PolyStream(keys.get('polymarket_key_id'), seed, stop)
+    stream.start()
+    logger.info('Polymarket US live order books on (WebSocket, read only)')
+    return stream
 
 
 def start_kalshi_stream(cfg, stop, logger):
@@ -169,8 +197,11 @@ class Runner:
         if cfg.source in ('live', 'all'):
             from .live import LiveTracker
             self.live = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
-            if cfg.live.kalshi_stream:
-                self.live.stream = start_kalshi_stream(cfg, stop, logger)
+            for venue, on, starter in (('kalshi', cfg.live.kalshi_stream, start_kalshi_stream),
+                                       ('polymarket_us', cfg.live.polymarket_stream, start_poly_stream)):
+                stream = starter(cfg, stop, logger) if on else None
+                if stream is not None:
+                    self.live.streams[venue] = stream
 
     def _open_paper(self):
         from .paper import Paper

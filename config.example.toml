@@ -18,6 +18,7 @@ novig = false # true: also show Novig prices (public data, no key).
 novig_alerts = false # true: Novig pairs can alert too (needs novig = true; alerts also need "conditional" + "standard_direct").
 in_play = false # true: also watch games that already started (free, every few seconds). Alerts pause from 1 min before tipoff to 2 min after.
 kalshi_stream = false # true: Kalshi order books live over WebSocket (needs kalshi_key_id + kalshi_private_key_file in [keys]; read only). REST is the fallback.
+polymarket_stream = false # true: Polymarket US order books live over WebSocket (needs polymarket_key_id + polymarket_secret_key in [keys]; read only).
 
 [oddsapi] # Used when source = "oddsapi" or "all". Free key: https://the-odds-api.com
 api_key = "" # Paste your key here. config.toml is never committed; the key is never logged.
