@@ -86,8 +86,27 @@ def alertable(group, reviewed_ids, now) -> bool:
     return group.market == 'h2h' and group.event_id in reviewed_ids and now < group.commence_at
 
 
-def games(data) -> list[dict]:
-    """Two-team game winners: {'home', 'away', 'start', 'asks': {team: best ask}, 'ticker'}."""
+def _live_prices(contracts, live):
+    """Contracts with stream prices in place of REST ones, and whether all had one."""
+    if live is None:
+        return contracts, False
+    out, fresh = [], True
+    for c in contracts:
+        q = live(c.get('instrumentSymbol')) if isinstance(c, dict) else None
+        if q is None:
+            fresh = False
+            out.append(c)
+        else:
+            bid, ask = q
+            out.append({**c, 'prices': {'bestBid': bid, 'bestAsk': ask}})
+    return out, fresh
+
+
+def games(data, live=None) -> list[dict]:
+    """Two-team game winners: {'home', 'away', 'start', 'asks': {team: best ask}, 'ticker'}.
+
+    live(symbol) -> (best bid, best ask) or None: a GeminiStream's prices replace the REST
+    ones, and a game whose two contracts both have one is marked 'live' (in-play OK)."""
     out = []
     for e in (data or {}).get('data') or []:
         try:
@@ -95,7 +114,7 @@ def games(data) -> list[dict]:
             if e.get('status') != 'active' or sm.get('type') != 'moneyline' or sm.get('sport') not in SPORTS:
                 continue
             names = {p['side']: p['name'] for p in e.get('participants') or []}
-            contracts = e.get('contracts') or []
+            contracts, fresh = _live_prices(e.get('contracts') or [], live)
             if set(names) != {'home', 'away'} or len(contracts) != 2:
                 continue
             by_side = {c.get('sportsSide'): c for c in contracts}
@@ -118,7 +137,7 @@ def games(data) -> list[dict]:
                 for p in e.get('participants') or []:
                     aliases[norm(p.get('abbreviation'))] = aliases[norm(p['name'])] = p['name']
                 out.append({'home': names['home'], 'away': names['away'], 'start': start, 'asks': asks,
-                            'ticker': e.get('ticker'), 'reviewed': reviewed(e),
+                            'ticker': e.get('ticker'), 'reviewed': reviewed(e), 'live': fresh,
                             'lines': lines(e.get('events') or [], aliases, names)})
         except (AttributeError, KeyError, TypeError):
             continue
@@ -173,21 +192,44 @@ def lines(nested, aliases, names) -> dict:
     return out
 
 
-def fetch_games(fetch, sport_keys) -> list[dict]:
-    """fetch(url) -> parsed JSON. Active game winners for the scanned leagues, bounded pages."""
-    found = []
+def fetch_pages(fetch, sport_keys) -> list:
+    """fetch(url) -> parsed JSON. [(league token, page)] of active game winners, bounded."""
+    out = []
     for sport in dict.fromkeys(sport_keys):
         token = LEAGUES.get(sport)
         for page in range(MAX_PAGES if token else 0):
             query = urllib.parse.urlencode({'status': 'active', 'category': 'Sports', 'sports_market_type': 'moneyline',
                                             'search': token, 'limit': PAGE, 'offset': page * PAGE})
             data = fetch(f'{BASE}?{query}')
-            found += [g for g in games(data) if str(g['ticker'] or '').startswith(token + '-')]
+            out.append((token, data))
             total = ((data or {}).get('pagination') or {}).get('total')
             if not isinstance(total, int) or (page + 1) * PAGE >= total:
                 break
+    return out
+
+
+def from_pages(pages, live=None) -> list[dict]:
+    found = []
+    for token, data in pages:
+        found += [g for g in games(data, live) if str(g['ticker'] or '').startswith(token + '-')]
     # Pages can shift while we read them: keep one copy of each game.
     return list({g['ticker'] or id(g): g for g in found}.values())
+
+
+def fetch_games(fetch, sport_keys) -> list[dict]:
+    return from_pages(fetch_pages(fetch, sport_keys))
+
+
+def symbols(pages) -> list[str]:
+    """instrumentSymbol of every game-winner contract in these pages (what the stream watches)."""
+    out = []
+    for _, data in pages:
+        for e in (data or {}).get('data') or [] if isinstance(data, dict) else []:
+            for c in (e.get('contracts') or []) if isinstance(e, dict) else []:
+                sym = c.get('instrumentSymbol') if isinstance(c, dict) else None
+                if isinstance(sym, str):
+                    out.append(sym)
+    return out
 
 
 def norm(name):
@@ -215,12 +257,13 @@ def attach(events: list, found: list, now: float) -> int:
         if len(cands) != 1:
             continue  # None, or two Gemini games for one matchup: don't guess.
         g = cands[0]
-        if g['start'] <= now:
-            continue  # In play: Gemini's REST prices lag live games. Pregame only for now.
+        in_play = g['start'] <= now
+        if in_play and not g.get('live'):
+            continue  # In play: Gemini's REST prices lag live games. Only stream prices count.
         markets = [{'key': 'h2h', 'last_update': stamp,
                     'outcomes': [{'name': teams[norm(team)], 'price': str(1 / ask)} for team, ask in g['asks'].items()]}]
         posted = posted_lines(ev)
-        for key in ('spreads', 'totals'):
+        for key in () if in_play else ('spreads', 'totals'):  # Lines come from REST only.
             outcomes = [{'name': teams.get(norm(name), name), 'price': str(1 / ask), 'point': str(point)}
                         for (name, point), ask in sorted((g.get('lines') or {}).get(key, {}).items())
                         if (norm(name) if key == 'spreads' else name, point) in posted[key]]

@@ -51,6 +51,7 @@ LINK_DOMAINS = {
 }
 # Bet venues read straight from the venue, never requested from The Odds API (no credits).
 DIRECT_VENUES = ('gemini',)
+GEMINI_REST_EVERY = 300  # Between scans, the Gemini game list (not prices) is re-read this often.
 DEFAULT_BET_VENUES = ('kalshi', 'polymarket_us', 'novig', 'prophetx')
 VENUE_NAMES = {'gemini': 'Gemini', 'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
                'prophetx': 'ProphetX', 'fanduel': 'FanDuel', 'draftkings': 'DraftKings',
@@ -127,6 +128,9 @@ class OddsSettings:
     prophetx_sandbox: bool = False
     # ProphetX pushes price changes over its WebSocket (needs prophetx_direct).
     prophetx_stream: bool = False
+    # Gemini best prices over its WebSocket (needs "gemini" in bet_venues and an account- key
+    # with a time based nonce in [keys]); also lets Gemini join in-play arbs.
+    gemini_stream: bool = False
     # Auto-scans only inside these local-time windows, as minutes after midnight:
     # ((1035, 1245),) = 5:15 PM to 8:45 PM. Empty = any time. Scan now ignores this.
     scan_windows: tuple = ()
@@ -185,7 +189,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
              'extra_markets', 'max_events_per_scan', 'ev_min', 'ev_min_books', 'ev_alerts',
              'ev_reference', 'devig', 'fair_weights', 'momentum_min', 'momentum_window_minutes', 'momentum_alerts',
              'middle_max_loss', 'middle_alerts', 'prophetx_direct', 'prophetx_access_key',
-             'prophetx_secret_key', 'prophetx_sandbox', 'prophetx_stream', 'scan_windows'}
+             'prophetx_secret_key', 'prophetx_sandbox', 'prophetx_stream', 'gemini_stream', 'scan_windows'}
     unknown = set(raw) - known
     if unknown:
         raise ValueError('Unknown oddsapi setting: ' + ', '.join(sorted(unknown)))
@@ -278,7 +282,7 @@ def load_settings(raw: dict, *, required: bool) -> OddsSettings:
     if not middle_max_loss.is_finite() or not Decimal(0) <= middle_max_loss <= Decimal('0.25'):
         raise ValueError('oddsapi.middle_max_loss must be from "0" to "0.25" (0.05 = 5%)')
     for flag in ('include_live', 'alerts', 'auto_scan', 'ev_alerts', 'momentum_alerts', 'middle_alerts',
-                 'prophetx_direct', 'prophetx_sandbox', 'prophetx_stream'):
+                 'prophetx_direct', 'prophetx_sandbox', 'prophetx_stream', 'gemini_stream'):
         if flag in raw and type(raw[flag]) is not bool:
             raise ValueError(f'oddsapi.{flag} must be true or false')
     settings = OddsSettings(
@@ -336,9 +340,12 @@ def prophetx_settings(raw: dict, bet) -> dict:
     """prophetx_direct + its keys. The keys never leave this machine except to ProphetX."""
     out = {'prophetx_direct': raw.get('prophetx_direct', False),
            'prophetx_sandbox': raw.get('prophetx_sandbox', False),
-           'prophetx_stream': raw.get('prophetx_stream', False)}
+           'prophetx_stream': raw.get('prophetx_stream', False),
+           'gemini_stream': raw.get('gemini_stream', False)}
     if out['prophetx_stream'] and not out['prophetx_direct']:
         raise ValueError('oddsapi.prophetx_stream needs prophetx_direct = true')
+    if out['gemini_stream'] and 'gemini' not in bet:
+        raise ValueError('oddsapi.gemini_stream needs "gemini" in bet_venues')
     for name, env in (('prophetx_access_key', 'PROPHETX_ACCESS_KEY'), ('prophetx_secret_key', 'PROPHETX_SECRET_KEY')):
         value = os.environ.get(env) or raw.get(name, '')
         if not isinstance(value, str) or len(value) > 512 or (value and (
@@ -633,6 +640,8 @@ class OddsTracker:
         self.prophetx_stats = None
         self.prophetx_stream = None  # ProphetXStream, set by `run` when prophetx_stream is on.
         self._px_raw = None  # Last REST snapshot of ProphetX games, reused while the stream is live.
+        self.gemini_stream = None  # GeminiStream, set by `run` when [oddsapi] gemini_stream is on.
+        self._gm_pages, self._gm_at = None, 0.0  # Last REST pages of Gemini games.
         self.clock = clock or (lambda: time.time())
         self.client = client or Client(settings.api_key)
         self.budget = Budget(data_dir / 'oddsapi-budget.json', settings, clock)
@@ -865,14 +874,33 @@ class OddsTracker:
         except (OSError, ValueError):
             pass  # Momentum is best effort; never break a scan over it.
 
-    def add_gemini(self, events, errors):
-        """Free: Gemini's public game-winner prices join the matching games as a book."""
+    def add_gemini(self, events, errors, reuse_seconds=0):
+        """Free: Gemini's public game-winner prices join the matching games as a book.
+        With the Gemini stream on, its live prices replace the REST ones (and allow in-play)."""
         try:
-            found = gemini.fetch_games(self.gemini_fetch, [e.get('sport_key') for e in events if isinstance(e, dict)])
-            self.gemini_stats = {'games_found': len(found), 'games_matched': gemini.attach(events, found, self.clock())}
+            now = self.clock()
+            if self._gm_pages is None or not 0 <= now - self._gm_at < reuse_seconds:
+                keys = [e.get('sport_key') for e in events if isinstance(e, dict)]
+                self._gm_pages, self._gm_at = gemini.fetch_pages(self.gemini_fetch, keys), now
+            stream = self.gemini_stream
+            if stream is not None:
+                stream.watch(gemini.symbols(self._gm_pages))
+            found = gemini.from_pages(self._gm_pages, (lambda sym: stream.quote(sym, now)) if stream else None)
+            self.gemini_stats = {'games_found': len(found), 'games_matched': gemini.attach(events, found, now),
+                                 'live_games': sum(1 for g in found if g.get('live'))}
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             errors['gemini'] = type(exc).__name__
             self.gemini_stats = {'games_found': 0, 'games_matched': 0}
+
+    def refresh_gemini(self, events, errors):
+        """Between scans: put the Gemini stream's live prices back on the games (no credits).
+        Re-reads Gemini's REST game list at most every GEMINI_REST_EVERY seconds."""
+        if self.gemini_stream is None or 'gemini' not in self.settings.bet_venues or not events:
+            return
+        for ev in events:
+            if isinstance(ev, dict):
+                ev['bookmakers'] = [b for b in ev.get('bookmakers') or [] if b.get('key') != 'gemini']
+        self.add_gemini(events, errors, reuse_seconds=GEMINI_REST_EVERY)
 
     def add_direct(self, events, errors):
         """Free: the direct feed's seconds-old Kalshi/Polymarket US/Novig moneylines, with the

@@ -46,6 +46,7 @@ class LiveSettings:
     in_play: bool = False  # Also watch games that already started (up to IN_PLAY_HOURS after tipoff).
     kalshi_stream: bool = False  # Live Kalshi books over WebSocket (needs the Kalshi key in [keys]).
     polymarket_stream: bool = False  # Live Polymarket US books over WebSocket (needs its key in [keys]).
+    novig_stream: bool = False  # Live Novig books over WebSocket (needs `keys --novig-stream-key` first).
 
     @property
     def since_seconds(self):
@@ -135,6 +136,7 @@ class LiveTracker:
         self.fetch = fetch or PublicClient(stop)
         self.streams = {}  # venue -> KalshiStream / PolyStream, when turned on in [live].
         self.stream_reads = Counter()
+        self.novig_stream = None  # NovigStream, when [live] novig_stream is on.
         self.matches = []
         self.discovery_at = None
         self.next_discovery = 0
@@ -189,6 +191,9 @@ class LiveTracker:
         if failures:
             self.catalog_status['league_errors'] = failures
         self.discover_novig()
+        if self.novig_stream is not None:
+            found = (novig.find(self.novig_index, m) for m in self.matches)
+            self.novig_stream.watch(g['market']['marketId'] for g in found if g is not None)
         try:
             self.series = {lg: self.fetch(BASES['kalshi'] + '/series/' + LEAGUES[lg].kalshi_series).json()['series']
                            for lg in sorted({m.league for m in self.matches} or {'nba'})}
@@ -252,7 +257,12 @@ class LiveTracker:
         game = novig.find(self.novig_index, match)
         if game is None:
             return None
-        response = self.fetch(NOVIG_BASE + '/catalog/markets/' + game['market']['marketId'] + '/book')
+        market_id = game['market']['marketId']
+        response = self.novig_stream.response(market_id) if self.novig_stream is not None else None
+        if self.novig_stream is not None:
+            self.stream_reads[f"novig_{'stream' if response else 'rest'}"] += 1
+        if response is None:  # Not provably current on the stream: ask REST.
+            response = self.fetch(NOVIG_BASE + '/catalog/markets/' + market_id + '/book')
         # No exchange timestamp: request start is provenance only (healthy=False).
         books = novig.normalize(game, response.json(), match.long_team, match.short_team,
                                 response.requested_at)
@@ -484,12 +494,15 @@ class LiveTracker:
         })
         return books
 
+    def all_streams(self):
+        return {**self.streams, **({'novig': self.novig_stream} if self.novig_stream is not None else {})}
+
     def empty_report(self, now, state, blocker):
         return {
             'schema_version': 1, 'kind': 'LIVE_REST_RESEARCH', 'state': state,
             'updated_at': now, 'source': 'live',
-            'transport': '+'.join([f'{v}_websocket' for v in self.streams] + ['public_rest']),
-            'streams': {v: dict(s.status) for v, s in self.streams.items()},
+            'transport': '+'.join([f'{v}_websocket' for v in self.all_streams()] + ['public_rest']),
+            'streams': {v: dict(s.status) for v, s in self.all_streams().items()},
             'stream_reads': dict(self.stream_reads),
             'scope': ' and '.join(LEAGUES[k].name for k in self.settings.leagues)
                      + (' pregame and in-play' if self.settings.in_play else ' pregame') + ' full-game winners',

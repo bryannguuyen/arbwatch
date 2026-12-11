@@ -63,56 +63,68 @@ def run(cfg, once=False):
 
 
 def streams_command(cfg, seconds=20):
-    """Try both live price streams for a few seconds and say what came back. Read only."""
+    """Try every live price stream for a few seconds and say what came back. Read only."""
     import logging
-    from . import prophetx
-    from .freerefresh import FREE_SPORTS
-    from .live import LiveTracker
     logger = logging.getLogger('arbwatch.streams')
     stop = threading.Event()
-    kalshi = start_kalshi_stream(cfg, stop, logger)
-    poly = start_poly_stream(cfg, stop, logger)
-    if kalshi is not None or poly is not None:
-        tracker = LiveTracker(cfg.live, cfg.limits, cfg.data_dir, stop)
-        tracker.streams = {v: s for v, s in (('kalshi', kalshi), ('polymarket_us', poly)) if s is not None}
-        tracker.discover()
-        print(f'Kalshi/Polymarket US: watching {len(tracker.matches)} game(s) from the direct feed')
-    px = None
-    o = cfg.oddsapi
+    checks = _start_direct_streams(cfg, stop, logger) + _start_odds_streams(cfg, stop, logger)
+    if not checks:
+        print('No stream keys found: Kalshi needs kalshi_key_id + kalshi_private_key_file in [keys]; '
+              'Polymarket US needs polymarket_key_id + polymarket_secret_key in [keys]; '
+              'ProphetX needs prophetx_access_key + prophetx_secret_key in [oddsapi]; '
+              'Novig needs `keys --novig-stream-key`.')
+        return 1
+    print(f'Listening for {seconds} seconds...')
+    stop.wait(seconds)
+    ok = True
+    for name, stream, what in checks:
+        st = stream.status
+        alive = stream.state.alive_at if hasattr(stream, 'state') else None
+        live = stream.live() if hasattr(stream, 'live') else alive is not None and time.time() - alive < 15
+        ok &= live
+        print(f"{name} stream: {'LIVE' if live else 'NOT live'}, {what(st)}, reconnects {st['reconnects']}"
+              + (f", last error: {st['error']}" if st['error'] else ''))
+    stop.set()
+    return 0 if ok else 1
+
+
+def _start_direct_streams(cfg, stop, logger):
+    """Kalshi, Polymarket US and Novig, watching the direct feed's games."""
+    from dataclasses import replace
+    from .live import LiveTracker
+    books = lambda st: f"{st['markets']} order book(s)"
+    kalshi, poly = start_kalshi_stream(cfg, stop, logger), start_poly_stream(cfg, stop, logger)
+    nv = start_novig_stream(cfg, stop, logger)
+    if kalshi is None and poly is None and nv is None:
+        return []
+    tracker = LiveTracker(replace(cfg.live, novig=True), cfg.limits, cfg.data_dir, stop)
+    tracker.streams = {v: s for v, s in (('kalshi', kalshi), ('polymarket_us', poly)) if s is not None}
+    tracker.novig_stream = nv
+    tracker.discover()
+    print(f'Kalshi/Polymarket US/Novig: watching {len(tracker.matches)} game(s) from the direct feed'
+          + (f" ({len(nv.wanted)} on Novig)" if nv is not None else ''))
+    return [(n, s, books) for n, s in (('Kalshi', kalshi), ('Polymarket US', poly), ('Novig', nv)) if s is not None]
+
+
+def _start_odds_streams(cfg, stop, logger):
+    """ProphetX and Gemini, watching their own NBA/NHL games."""
+    from . import gemini, prophetx
+    from .freerefresh import FREE_SPORTS
+    out, o = [], cfg.oddsapi
     if o.prophetx_access_key and o.prophetx_secret_key:
         px = start_prophetx_stream(cfg, stop, logger)
         session = prophetx.session_for(o.prophetx_access_key, o.prophetx_secret_key, o.prophetx_sandbox)
         raw = prophetx.fetch_raw(session, FREE_SPORTS)
         px.watch(e['event_id'] for e, _, _ in raw['rows'])
         print(f"ProphetX: watching {len(raw['rows'])} NBA/NHL game(s)")
-    if kalshi is None and poly is None and px is None:
-        print('No stream keys found: Kalshi needs kalshi_key_id + kalshi_private_key_file in [keys]; '
-              'Polymarket US needs polymarket_key_id + polymarket_secret_key in [keys]; '
-              'ProphetX needs prophetx_access_key + prophetx_secret_key in [oddsapi].')
-        return 1
-    print(f'Listening for {seconds} seconds...')
-    stop.wait(seconds)
-    ok = True
-    if kalshi is not None:
-        st = kalshi.status
-        live = kalshi.state.alive_at is not None and time.time() - kalshi.state.alive_at < 15
-        ok &= live
-        print(f"Kalshi stream: {'LIVE' if live else 'NOT live'}, {st['markets']} order book(s), "
-              f"reconnects {st['reconnects']}" + (f", last error: {st['error']}" if st['error'] else ''))
-    if poly is not None:
-        st = poly.status
-        live = poly.state.alive_at is not None and time.time() - poly.state.alive_at < 15
-        ok &= live
-        print(f"Polymarket US stream: {'LIVE' if live else 'NOT live'}, {st['markets']} order book(s), "
-              f"reconnects {st['reconnects']}" + (f", last error: {st['error']}" if st['error'] else ''))
-    if px is not None:
-        st = px.status
-        ok &= px.live()
-        print(f"ProphetX stream: {'LIVE' if px.live() else 'NOT live'}, {st['games']} game channel(s), "
-              f"{st.get('pushes', 0)} price push(es), reconnects {st['reconnects']}"
-              + (f", last error: {st['error']}" if st['error'] else ''))
-    stop.set()
-    return 0 if ok else 1
+        out.append(('ProphetX', px, lambda st: f"{st['games']} game channel(s), {st.get('pushes', 0)} price push(es)"))
+    gm = start_gemini_stream(cfg, stop, logger)
+    if gm is not None:
+        pages = gemini.fetch_pages(gemini.public_fetch, FREE_SPORTS)
+        gm.watch(gemini.symbols(pages))
+        print(f'Gemini: watching {len(gm.wanted)} NBA/NHL game-winner contract(s)')
+        out.append(('Gemini', gm, lambda st: f"{st['markets']} contract price(s), {st.get('auth')} connection"))
+    return out
 
 
 def start_poly_stream(cfg, stop, logger):
@@ -132,6 +144,38 @@ def start_poly_stream(cfg, stop, logger):
     stream = poly_stream.PolyStream(keys.get('polymarket_key_id'), seed, stop)
     stream.start()
     logger.info('Polymarket US live order books on (WebSocket, read only)')
+    return stream
+
+
+def start_novig_stream(cfg, stop, logger):
+    """Live Novig books, signed with the read-only key `keys --novig-stream-key` saved."""
+    from . import novig_keys, novig_stream
+    saved = novig_keys.load(cfg.data_dir / 'keys')
+    if saved is None:
+        logger.warning('Novig stream off: run `python -m arbwatch keys --novig-stream-key` first')
+        return None
+    stream = novig_stream.NovigStream(saved[0], saved[1], stop)
+    stream.start()
+    logger.info('Novig live order books on (WebSocket, read-only key)')
+    return stream
+
+
+def start_gemini_stream(cfg, stop, logger):
+    """Live Gemini best prices, signed with the [keys] Gemini key (account- key, time based nonce)."""
+    import tomllib
+    from . import accounts, gemini_stream
+    try:
+        with open(cfg.path, 'rb') as f:
+            keys = accounts.keys_from(tomllib.load(f))
+    except (OSError, ValueError) as exc:
+        logger.warning('Gemini stream off: keys unreadable (%s)', type(exc).__name__)
+        return None
+    key, secret = keys.get('gemini_api_key'), keys.get('gemini_api_secret')
+    if not (key and secret and str(key).startswith('account-')):
+        key = secret = ''  # Public book tickers only; signing needs an account- key.
+    stream = gemini_stream.GeminiStream(key, secret, stop)
+    stream.start()
+    logger.info('Gemini live prices on (WebSocket, read only)')
     return stream
 
 
@@ -193,6 +237,8 @@ class Runner:
             self.refresher = FreeRefresh(self.odds)
         if self.odds is not None and cfg.oddsapi.prophetx_stream:
             self.odds.prophetx_stream = start_prophetx_stream(cfg, stop, logger)
+        if self.odds is not None and cfg.oddsapi.gemini_stream:
+            self.odds.gemini_stream = start_gemini_stream(cfg, stop, logger)
         self.pilot_run = make_pilot(cfg, logger) if self.odds is not None and cfg.pilot.enabled else None
         if cfg.source in ('live', 'all'):
             from .live import LiveTracker
@@ -202,6 +248,8 @@ class Runner:
                 stream = starter(cfg, stop, logger) if on else None
                 if stream is not None:
                     self.live.streams[venue] = stream
+            if cfg.live.novig_stream:
+                self.live.novig_stream = start_novig_stream(cfg, stop, logger)
 
     def _open_paper(self):
         from .paper import Paper

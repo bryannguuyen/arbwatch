@@ -557,13 +557,19 @@ the stream's books and `run` falls back to REST until it reconnects. A ProphetX 
 uses pushed prices if its channel was confirmed before the REST snapshot it builds on, and a
 pushed change to a spread or total drops that one market until the next snapshot.
 
-Not yet: Gemini's stream needs an account-scoped key with time-based nonces (a master key is
-refused), and Novig's needs a subaccount key (the management key can't open it).
-
-`python -m arbwatch keys --novig-stream-key` makes that Novig key for you: it opens one empty
-subaccount called "arbwatch-stream" with your management key and saves a `trading::read` key in
-`data/keys/novig-stream.pem`. That key can read prices but can't place orders, and no money moves.
-The Novig stream itself comes next.
+- **Novig** (`[live] novig_stream = true`, needs `novig = true`): the `book` channel for each
+  matched game, kept in order by `seq`. A skipped message, or Novig voiding the book (going live,
+  closing, grading), drops that game until a fresh snapshot arrives; REST covers it meanwhile.
+  It needs a subaccount key, because the management key can't open the stream.
+  `python -m arbwatch keys --novig-stream-key` makes one for you: it opens one empty subaccount
+  called "arbwatch-stream" with your management key and saves a `trading::read` key in
+  `data/keys/novig-stream.pem`. That key can read prices but can't place orders, and no money moves.
+- **Gemini** (`[oddsapi] gemini_stream = true`, needs "gemini" in `bet_venues`): best bid and ask
+  for each game-winner contract. Needs an account key (starts `account-`, not `master-`) made with
+  "Uses a time based nonce"; Auditor role is enough. With live prices on both of a game's
+  contracts, Gemini can join in-play arbs on the board and in paper trading (its REST prices lag
+  live games, so without the stream it stays pregame). Gemini alerts still stay pregame only.
+  The free refresh re-reads Gemini's game list every 5 minutes; prices come from the stream.
 
 `python -m arbwatch streams` tries them for 20 seconds and says whether they're live.
 
