@@ -592,6 +592,17 @@ class Budget:
         write_status(self.path, self.state)
 
 
+def gemini_reviewed(events) -> set:
+    """Ids of events whose Gemini game-winner rules are reviewed."""
+    return {e.get('id') for e in events if isinstance(e, dict) and e.get(gemini.REVIEWED_FLAG)}
+
+
+def gemini_blocked(arb, group, reviewed, now) -> bool:
+    """An arb with a Gemini leg on a market whose rules aren't reviewed: no phone alert."""
+    return (any(leg.quote.venue == 'gemini' for leg in arb.legs)
+            and not gemini.alertable(group, reviewed, now))
+
+
 class OddsTracker:
     """One scan per allowed call window. Writes data/oddsapi.json each scan."""
 
@@ -873,6 +884,7 @@ class OddsTracker:
             found, skipped = [], 0
             errors['parse'] = type(exc).__name__
         scan = s.scan_settings()
+        reviewed = gemini_reviewed(events)
         arbs, rows = [], []
         self.paper_candidates = []  # Every qualifying arb, alerts on or off.
         previous, prev_at = self.load_snapshot(now)
@@ -886,8 +898,8 @@ class OddsTracker:
             block = arbscan.blockers(g, scan, now)
             if arb is not None and not ok:
                 block.append('below_min_profit_or_roi')
-            # Gemini's settlement rules aren't reviewed yet: shown and paper-traded, never alerted.
-            gem = arb is not None and any(leg.quote.venue == 'gemini' for leg in arb.legs)
+            # Gemini legs alert only on reviewed rules (NBA/NHL pregame winners); else paper only.
+            gem = arb is not None and gemini_blocked(arb, g, reviewed, now)
             if gem:
                 block.append('gemini_rules_unreviewed')
             if ok and not s.alerts:
@@ -915,7 +927,7 @@ class OddsTracker:
                 evs = arbscan.find_ev(g, scan, fair, books, self.limits.max_cost, now, s.ev_min,
                                       reference=ref)
             if s.alerts and s.ev_alerts:
-                arbs.extend(b for b in evs if b.quote.venue != 'gemini')
+                arbs.extend(b for b in evs if b.quote.venue != 'gemini' or gemini.alertable(g, reviewed, now))
             # Momentum: sharp (signal) books only, compared with the last scan.
             gid = arbscan.group_id(g)
             sharp = arbscan.fair_probabilities(g, s.signal_venues, now, age)

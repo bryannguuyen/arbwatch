@@ -22,7 +22,7 @@ in_play = false # true: also watch games that already started (free, every few s
 api_key = "" # Paste your key here. config.toml is never committed; the key is never logged.
 sports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl"] # 1 credit each per scan, skipped free when no games. ["upcoming"] = next 8 games in ANY sport for 1 credit.
 markets = ["h2h"] # Add "spreads" and/or "totals"; each one adds 1 credit per scan.
-bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California. Add "gemini" for Gemini Predictions game winners (NBA, NCAAB, NHL, MLB): read free from Gemini, never sent to The Odds API, never alerted.
+bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California. Add "gemini" for Gemini Predictions game winners (NBA, NCAAB, NHL, MLB): read free from Gemini, never sent to The Odds API; alerts only on NBA/NHL pregame winners (reviewed rules).
 # ProphetX's own prices instead of the Odds API's (fresher, no credits). Read only: arbwatch
 # can't place orders with this key. Make one in ProphetX: menu > API Integration > Create token.
 # prophetx_direct = true

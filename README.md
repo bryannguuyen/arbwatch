@@ -132,8 +132,11 @@ matching games: game winners, plus full-game spreads and totals on the same line
 books post (half-point lines only, since Gemini has no push). That needs no key and costs no Odds API credits, because Gemini is never
 requested from The Odds API. Fees use Gemini's taker formula (0.07 x price x (1 - price)).
 Gemini arbs show on the board and go into paper trading (add `"gemini"` to `[paper] venues`),
-but never send phone alerts: Gemini's settlement rules haven't been reviewed, and its REST
-prices carry no size. Football and three-way games stay out until their tie rules are checked.
+and send phone alerts only for NBA and NHL game winners before tip-off/puck drop. Those use
+Gemini's Win/Lose rules (final score incl. overtime; postponed games stay open; cancelled ->
+last fair price), which match Kalshi and Polymarket closely enough. arbwatch checks each game's
+terms file and wording, so if Gemini changes them, alerts stop until they're re-read. Spreads,
+totals, college and MLB stay paper-only. REST prices carry no size, so check the depth before betting. Football and three-way games stay out until their tie rules are checked.
 Each scan downloads a few MB from Gemini, since every game comes with its props attached.
 
 **ProphetX direct prices (your own key, read only).** The Odds API's ProphetX prices can lag.

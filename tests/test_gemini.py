@@ -181,3 +181,75 @@ class Tracking(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+NBA_TERMS = gemini.REVIEWED_TERMS['NBA']
+
+
+def nba_event(url=NBA_TERMS, text=None):
+    """A Gemini NBA game winner shaped like the live API (Dec 11, 2026)."""
+    def contract(side, team, other):
+        words = text or (f'If {team} wins the Pro Basketball game between {team} and {other} originally '
+                         'scheduled for December 11, 2026 at 8:00 PM ET, this market will resolve to Yes.')
+        return {'sportsSide': side, 'label': team, 'status': 'active', 'marketState': 'open',
+                'prices': {'bestAsk': '0.55', 'bestBid': '0.40'}, 'termsAndConditionsUrl': url,
+                'description': {'nodeType': 'document', 'content': [{'nodeType': 'text', 'value': words}]}}
+    return {'data': [{'ticker': 'NBA-2612120100-SAS-BOS-M', 'status': 'active', 'startTime': '2026-12-10T03:00:00Z',
+                      'sportsMarket': {'sport': 'basketball', 'type': 'moneyline'},
+                      'participants': [{'side': 'home', 'name': 'Boston Celtics', 'abbreviation': 'BOS'},
+                                       {'side': 'away', 'name': 'San Antonio Spurs', 'abbreviation': 'SAS'}],
+                      'contracts': [contract('home', 'Boston', 'San Antonio'),
+                                    contract('away', 'San Antonio', 'Boston')]}]}
+
+
+class ReviewedRules(unittest.TestCase):
+    def test_nba_win_lose_terms_are_reviewed(self):
+        self.assertTrue(gemini.games(nba_event())[0]['reviewed'])
+
+    def test_new_terms_file_or_wording_fails_closed(self):
+        self.assertFalse(gemini.games(nba_event(url=NBA_TERMS.replace('925a', '0000')))[0]['reviewed'])
+        self.assertFalse(gemini.games(nba_event(text='Resolves Yes if Boston leads at halftime.'))[0]['reviewed'])
+
+    def test_college_games_stay_unreviewed(self):
+        self.assertFalse(any(g['reviewed'] for g in gemini.games(FIXTURE)))
+
+    def test_attach_marks_only_reviewed_games(self):
+        ev = odds_event('e9', 'Boston Celtics', 'San Antonio Spurs', '2026-12-10T03:00:00Z', ('1.9', '1.9'))
+        ev['sport_key'] = 'basketball_nba'
+        gemini.attach([ev], gemini.games(nba_event()), NOW)
+        self.assertTrue(ev.get(gemini.REVIEWED_FLAG))
+        byu = odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('1.5', '2.6'))
+        gemini.attach([byu], gemini.games(FIXTURE), NOW)
+        self.assertFalse(byu.get(gemini.REVIEWED_FLAG))
+
+
+class ReviewedAlerts(unittest.TestCase):
+    def tracker(self, events):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        s = OddsSettings(api_key=KEY, sports=('basketball_nba',), bet_venues=('kalshi', 'gemini'), signal_venues=(),
+                         max_quote_age_seconds=600, include_live=True, alerts=True)
+        client = FakeClient(events)
+        client.games = {'basketball_nba': events}
+        return OddsTracker(s, Limits(min_profit=Decimal('0.01')), Path(d.name), client, clock=lambda: NOW,
+                           gemini_fetch=lambda url: nba_event())
+
+    def test_reviewed_pregame_moneyline_arb_alerts(self):
+        # Kalshi Boston 1.60 / Spurs 2.60 vs Gemini Spurs No... Gemini backs each team at 0.55 (1.818).
+        ev = odds_event('e9', 'Boston Celtics', 'San Antonio Spurs', '2026-12-10T03:00:00Z', ('1.40', '2.60'))
+        ev['sport_key'] = 'basketball_nba'
+        t = self.tracker([ev])
+        alerts = t.poll(manual=True)
+        legs = [{leg.quote.venue for leg in a.legs} for a in alerts if hasattr(a, 'legs')]
+        self.assertIn({'kalshi', 'gemini'}, legs)
+        row = next(r for r in t.report['groups'] if r['market_key'] == 'h2h')
+        self.assertNotIn('gemini_rules_unreviewed', row['blockers'])
+
+    def test_spreads_with_gemini_stay_blocked(self):
+        from arbwatch import arbscan
+        g = arbscan.MarketGroup('e9', 'basketball_nba', 't', NOW + 3600, 'spreads', '-3.5', ('A', 'B'), ())
+        self.assertFalse(gemini.alertable(g, {'e9'}, NOW))
+        h2h = arbscan.MarketGroup('e9', 'basketball_nba', 't', NOW + 3600, 'h2h', '', ('A', 'B'), ())
+        self.assertTrue(gemini.alertable(h2h, {'e9'}, NOW))
+        self.assertFalse(gemini.alertable(h2h, {'e9'}, NOW + 3600))  # Started.
+        self.assertFalse(gemini.alertable(h2h, set(), NOW))

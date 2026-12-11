@@ -15,7 +15,7 @@ import time
 
 from . import arbscan
 from .leagues import LEAGUES, code_for_name
-from .oddsapi import groups
+from .oddsapi import gemini_blocked, gemini_reviewed, groups
 from .oddsfeed import live_book
 
 REFRESH_SECONDS = 20
@@ -60,6 +60,7 @@ def find_arbs(tracker, events, now):
     except (KeyError, ValueError, TypeError, ArithmeticError):
         return [], []
     scan = s.scan_settings()
+    reviewed = gemini_reviewed(events)
     alerts, candidates = [], []
     for g in found:
         arb = arbscan.find_arb(g, scan, limits.max_cost, now)
@@ -68,7 +69,7 @@ def find_arbs(tracker, events, now):
         candidates.append(arb)
         if not s.alerts:
             continue
-        if any(leg.quote.venue == 'gemini' for leg in arb.legs):  # Rules unreviewed: no alert.
+        if gemini_blocked(arb, g, reviewed, now):  # Gemini rules unreviewed here: no alert.
             alerts.extend(tracker._arb_without_gemini(g, scan, now))
         else:
             alerts.append(arb)
