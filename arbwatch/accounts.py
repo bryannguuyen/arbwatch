@@ -42,7 +42,8 @@ ENV = {'kalshi_key_id': 'KALSHI_KEY_ID', 'kalshi_private_key_file': 'KALSHI_PRIV
        # Management key made on paper.novig.com, only for `pilot setup-novig` (play money).
        'novig_paper_key_id': 'NOVIG_PAPER_KEY_ID',
        'novig_paper_private_key_file': 'NOVIG_PAPER_PRIVATE_KEY_FILE',
-       'gemini_api_key': 'GEMINI_API_KEY', 'gemini_api_secret': 'GEMINI_API_SECRET'}
+       'gemini_api_key': 'GEMINI_API_KEY', 'gemini_api_secret': 'GEMINI_API_SECRET',
+       'gemini_account': 'GEMINI_ACCOUNT'}  # Master keys only; default "primary".
 
 
 class KeyCheckError(Exception):
@@ -213,7 +214,11 @@ def novig(keys, opener=None, clock=time.time):
 
 def gemini(keys, opener=None, clock=time.time):
     path = '/v1/balances'
-    payload = base64.b64encode(json.dumps({'request': path, 'nonce': _ms(clock)}).encode())
+    body = {'request': path, 'nonce': _ms(clock)}
+    if str(keys.get('gemini_api_key') or '').startswith('master-'):
+        # A master key must name a sub-account, or Gemini answers 400 MissingAccounts.
+        body['account'] = keys.get('gemini_account') or 'primary'
+    payload = base64.b64encode(json.dumps(body).encode())
     data = _send('gemini', GEMINI, 'POST', path, {
         'Content-Type': 'text/plain', 'Cache-Control': 'no-cache',
         'X-GEMINI-APIKEY': keys.get('gemini_api_key'), 'X-GEMINI-PAYLOAD': payload.decode(),

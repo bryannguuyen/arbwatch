@@ -148,6 +148,17 @@ class Venues(unittest.TestCase):
                          signing.hmac_sha384_hex('SECRET-gemini', payload))
         self.assertEqual(json.loads(base64.b64decode(payload))['request'], '/v1/balances')
 
+    def test_gemini_master_key_names_the_primary_account(self):
+        op = FakeOpener({'/v1/balances': []})
+        keys = accounts.keys_from({'keys': {'gemini_api_key': 'master-abc', 'gemini_api_secret': 'S'}}, {})
+        accounts.gemini(keys, op, self.clock)
+        body = json.loads(base64.b64decode(header(op.requests[0], 'X-GEMINI-PAYLOAD')))
+        self.assertEqual(body['account'], 'primary')
+        op = FakeOpener({'/v1/balances': []})
+        accounts.gemini(self.keys, op, self.clock)
+        body = json.loads(base64.b64decode(header(op.requests[0], 'X-GEMINI-PAYLOAD')))
+        self.assertNotIn('account', body)
+
     def test_order_routes_blocked(self):
         for venue, path in [('kalshi', '/trade-api/v2/portfolio/orders'), ('novig', '/v3/orders'),
                             ('gemini', '/v1/prediction-markets/order'), ('polymarket_us', '/v1/orders')]:
