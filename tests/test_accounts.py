@@ -147,6 +147,8 @@ class Venues(unittest.TestCase):
         self.assertEqual(header(req, 'X-GEMINI-SIGNATURE'),
                          signing.hmac_sha384_hex('SECRET-gemini', payload))
         self.assertEqual(json.loads(base64.b64decode(payload))['request'], '/v1/balances')
+        # Time-based nonce keys (needed for the stream) want Unix SECONDS within 30 s.
+        self.assertEqual(json.loads(base64.b64decode(payload))['nonce'], '1755000000')
 
     def test_gemini_master_key_names_the_primary_account(self):
         op = FakeOpener({'/v1/balances': []})
