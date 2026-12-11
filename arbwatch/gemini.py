@@ -8,8 +8,12 @@ games at each scan, so arbs and +EV include it for free. Only .5 lines (no pushe
 Fail closed: pregame only (REST prices lag live games); only prices backed by a resting
 order (bestAsk / bestBid; prices.buy falls back to the last trade on an empty book);
 only two-team games with both sides open and priced; football and
-anything with a draw stay out until their tie rules are reviewed; Gemini legs never
-send phone alerts (settlement rules unreviewed). REST prices carry no size.
+anything with a draw stay out until their tie rules are reviewed. REST prices carry no size.
+
+Alerts: only NBA/NHL pregame game winners whose terms file and wording match the
+Win/Lose class rules reviewed on Dec 11, 2026 (final score incl. overtime/shootout,
+postponed games stay open, cancelled -> last fair price, like Kalshi/Polymarket).
+A new terms file, other wording, spreads/totals and other leagues stay paper-only.
 """
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -22,6 +26,13 @@ MAX_PAGES = 40  # Per league, per scan.
 MATCH_WINDOW = 3 * 3600  # Seconds between Gemini's and the Odds API's start times.
 SPORTS = {'basketball', 'baseball', 'hockey'}  # No ties in these game-winner markets.
 # Odds API sport key -> Gemini ticker prefix (the search finds it). Football waits for a tie-rule review.
+_TERMS = 'https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_'
+REVIEWED_TERMS = {  # Ticker prefix -> the exact class terms file read on Dec 11, 2026.
+    'NBA': _TERMS + 'NBA_Win_Lose_Class_925aa13e-b255-4ef8-85e0-534a6f0a9012.pdf',
+    'NHL': _TERMS + 'NHL_Win_Lose_Class_f11866d9-f4df-4a25-b727-a0d488f72f5d.pdf',
+}
+REVIEWED_TEXT = re.compile(r'^If .+ wins the Pro (Basketball|Hockey) game between .+ originally scheduled for ')
+REVIEWED_FLAG = 'gemini_h2h_reviewed'  # Set on an Odds API event whose Gemini winner terms are reviewed.
 LEAGUES = {'basketball_nba': 'NBA', 'basketball_ncaab': 'NCAAM', 'icehockey_nhl': 'NHL', 'baseball_mlb': 'MLB'}
 
 
@@ -50,6 +61,29 @@ def book_asks(contract):
     yes = _price(prices.get('bestAsk'))
     bid = _price(prices.get('bestBid'))
     return yes, (None if bid is None else 1 - bid)
+
+
+def _text(node) -> str:
+    """Plain text of Gemini's rich-text description (or a plain string)."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, dict):
+        return str(node.get('value') or '') + ''.join(_text(c) for c in node.get('content') or [])
+    return ''
+
+
+def reviewed(event) -> bool:
+    """True only when every contract carries the reviewed terms file and wording."""
+    url = REVIEWED_TERMS.get(str(event.get('ticker') or '').split('-')[0])
+    contracts = event.get('contracts') or []
+    return bool(url and contracts) and all(
+        c.get('termsAndConditionsUrl') == url and REVIEWED_TEXT.match(_text(c.get('description')).strip())
+        for c in contracts)
+
+
+def alertable(group, reviewed_ids, now) -> bool:
+    """May an arb with a Gemini leg on this market send a phone alert?"""
+    return group.market == 'h2h' and group.event_id in reviewed_ids and now < group.commence_at
 
 
 def games(data) -> list[dict]:
@@ -84,7 +118,8 @@ def games(data) -> list[dict]:
                 for p in e.get('participants') or []:
                     aliases[norm(p.get('abbreviation'))] = aliases[norm(p['name'])] = p['name']
                 out.append({'home': names['home'], 'away': names['away'], 'start': start, 'asks': asks,
-                            'ticker': e.get('ticker'), 'lines': lines(e.get('events') or [], aliases, names)})
+                            'ticker': e.get('ticker'), 'reviewed': reviewed(e),
+                            'lines': lines(e.get('events') or [], aliases, names)})
         except (AttributeError, KeyError, TypeError):
             continue
     return out
@@ -191,6 +226,8 @@ def attach(events: list, found: list, now: float) -> int:
                         if (norm(name) if key == 'spreads' else name, point) in posted[key]]
             if outcomes:
                 markets.append({'key': key, 'last_update': stamp, 'outcomes': outcomes})
+        if g.get('reviewed'):
+            ev[REVIEWED_FLAG] = True
         ev.setdefault('bookmakers', []).append({'key': 'gemini', 'title': 'Gemini', 'last_update': stamp, 'markets': markets})
         matched += 1
     return matched

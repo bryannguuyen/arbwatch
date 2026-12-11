@@ -26,7 +26,7 @@ import time
 
 from . import novig as novig_mod
 from . import novig_paper as np
-from .leagues import NBA, NHL
+from .leagues import NBA, NHL, code_for_name as _code
 from .models import money
 
 CENT = Decimal('0.01')
@@ -202,13 +202,6 @@ class NovigPaper:
         if r['status'] == 'UNKNOWN':
             raise Stop(f"Novig paper order state unknown ({r.get('detail')}); check paper.novig.com")
         return r
-
-
-def _code(league, name):
-    """Kalshi team code for an Odds API name like 'Los Angeles Lakers' (longest city match)."""
-    hits = [(len(city), code) for code, city in league.teams.values() if str(name).startswith(city + ' ')
-            or str(name).startswith(city) and city[-2:-1] == ' ']
-    return max(hits)[1] if hits else None
 
 
 # ---------- the pilot ----------

@@ -122,6 +122,16 @@ class NovigAdapterTests(unittest.TestCase):
         fees = novig.estimated_fees(yes, D('0.03'), 2)
         self.assertEqual(fees[1], D('0.03') * D('0.57') * D('0.43'))
 
+    def test_in_play_allows_in_game_markets_and_live_fee(self):
+        e = deepcopy(self.event); e['status'] = 'OPEN_INGAME'
+        self.assertEqual(novig.nba_identity(self.market, e, in_play=True)[1], ('BKN', 'CHI'))
+        m = deepcopy(self.market); m['fee'] = {'preGame': {'coefficient': '0.03'}, 'live': {'coefficient': '0.06'}}
+        self.assertEqual(novig.coefficient(m, live=True), D('0.06'))
+        self.assertEqual(novig.coefficient(m), D('0.03'))
+        del m['fee']['live']
+        with self.assertRaises(ValueError):
+            novig.coefficient(m, live=True)  # Unknown live fee fails closed.
+
     def test_catalog_pagination_is_bounded_and_rejects_repeats(self):
         pages = iter([{'items': [{}], 'next': 'a'}, {'items': [{}]}])
         seen = []

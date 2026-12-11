@@ -28,6 +28,8 @@ from .runtime import write_status
 PM_EVENTS = 'https://gateway.polymarket.us/v2/leagues/nba/events'
 PM_LEAGUE_EVENTS = 'https://gateway.polymarket.us/v2/leagues/{}/events'
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError)
+IN_PLAY_HOURS = 4  # A started game is watched this long; settled markets drop out sooner.
+GOLIVE_SECONDS = 120  # No alerts from just before start until this long after (books reset).
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,11 @@ class LiveSettings:
     novig: bool = False  # Show Novig prices and comparisons.
     novig_alerts: bool = False  # Also allow conditional Novig alerts.
     leagues: tuple = ('nba', 'nhl', 'nfl')  # Leagues to match; max_games caps the total, soonest first.
+    in_play: bool = False  # Also watch games that already started (up to IN_PLAY_HOURS after tipoff).
+
+    @property
+    def since_seconds(self):
+        return IN_PLAY_HOURS * 3600 if self.in_play else 0
 
 
 class PublicClient:
@@ -157,7 +164,7 @@ class LiveTracker:
                 failures[key] = 'catalog_unavailable'
                 continue
             found, st = match_nba(kalshi, polymarket, self.clock(), self.settings.horizon_hours,
-                                  self.settings.max_games, league)
+                                  self.settings.max_games, league, self.settings.since_seconds)
             matches.extend(found)
             kalshi_n, events_n = kalshi_n + len(kalshi), events_n + len(events)
             for k2, v in st.items():
@@ -196,7 +203,8 @@ class LiveTracker:
         polymarket = []
         for e in events:
             if (e.get('active') is not True or e.get('closed') is not False
-                    or e.get('archived') is not False or e.get('live', False) is not False
+                    or e.get('archived') is not False
+                    or (e.get('live', False) is not False and not self.settings.in_play)
                     or e.get('ended', False) is not False):
                 continue
             markets = e.get('markets')
@@ -222,7 +230,7 @@ class LiveTracker:
             try:
                 events = novig.catalog(self.fetch, '/catalog/events', league=league.novig_league)
                 markets = novig.catalog(self.fetch, '/catalog/markets', league=league.novig_league)
-                index, status = novig.index_nba(markets, events, league)
+                index, status = novig.index_nba(markets, events, league, self.settings.in_play)
             except ERRORS as exc:
                 if league is NBA:
                     self.novig_index, self.novig_status = {}, {'novig_discovery_error': type(exc).__name__}
@@ -269,7 +277,7 @@ class LiveTracker:
         if not any(b.levels for b in books):
             blockers.append('novig_empty_depth')
         try:
-            coefs = {'novig': novig.coefficient(market)}
+            coefs = {'novig': novig.coefficient(market, live=now + self.settings.min_seconds_to_start >= match.start_at)}
         except ERRORS:
             coefs = {}
             blockers.append('novig_fee_unknown')
@@ -347,7 +355,7 @@ class LiveTracker:
         event_response = self.fetch(NOVIG_BASE + '/catalog/events/' + str(market.get('eventId')))
         if not assess(event_response, self.clock(), 60).usable:
             raise ValueError('Novig event freshness unavailable')
-        index, _ = novig.index_nba([market], [event_response.json()], LEAGUES[match.league])
+        index, _ = novig.index_nba([market], [event_response.json()], LEAGUES[match.league], self.settings.in_play)
         game = novig.find(index, match)
         if game is None or game['market']['marketId'] != market_id:
             raise ValueError('Novig market identity changed')
@@ -386,7 +394,7 @@ class LiveTracker:
             return []
 
         # A game ages out at tipoff even between catalog refreshes.
-        selected = [m for m in self.matches if m.start_at > self.clock()]
+        selected = [m for m in self.matches if m.start_at > self.clock() - self.settings.since_seconds]
         results, raw, feed_errors, games_by_key = {}, {}, {}, {}
         matches_by_key = {m.key: m for m in selected}
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -468,7 +476,9 @@ class LiveTracker:
         return {
             'schema_version': 1, 'kind': 'LIVE_REST_RESEARCH', 'state': state,
             'updated_at': now, 'source': 'live', 'transport': 'public_rest',
-            'scope': ' and '.join(LEAGUES[k].name for k in self.settings.leagues) + ' pregame full-game winners', 'discovery_at': self.discovery_at,
+            'scope': ' and '.join(LEAGUES[k].name for k in self.settings.leagues)
+                     + (' pregame and in-play' if self.settings.in_play else ' pregame') + ' full-game winners',
+            'discovery_at': self.discovery_at,
             'catalog': {**self.catalog_status, **self.novig_status},
             'novig_watch': self.settings.novig, 'matched_games': 0, 'markets_received': 0,
             'games': [], 'alert_blockers': {blocker: 1} if blocker else {},
@@ -479,12 +489,20 @@ class LiveTracker:
             'eligible_games_at_evaluation': 0, 'preliminary_opportunities': 0,
         }
 
+    def start_blockers(self, match, now):
+        """Pregame games stop alerting min_seconds_to_start before tipoff. With in_play on,
+        they resume GOLIVE_SECONDS after it (books and fees switch over at the start)."""
+        if now + self.settings.min_seconds_to_start < match.start_at:
+            return []
+        if self.settings.in_play and now >= match.start_at + GOLIVE_SECONDS:
+            return []
+        return ['game_start_too_close']
+
     def evaluate(self, match, legs, now, fee_inputs=None):
         blockers = review(match, self.settings.alert_policy)
         if self.settings.fee_profile != 'standard_direct':
             blockers.append('account_fee_profile_unconfirmed')
-        if now + self.settings.min_seconds_to_start >= match.start_at:
-            blockers.append('game_start_too_close')
+        blockers.extend(self.start_blockers(match, now))
         if self.discovery_at is None or not 0 <= now - self.discovery_at <= self.settings.discovery_seconds * 2:
             blockers.append('catalog_stale')
         quotes, evidence = {}, {}

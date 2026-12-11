@@ -145,18 +145,37 @@ class Paper:
         row = self.db.execute('SELECT v FROM paper_meta WHERE k=?', (k,)).fetchone()
         return None if row is None else row['v']
 
-    def reset(self, bankroll: Decimal | None = None):
+    def reset(self, bankroll: Decimal | None = None, start_cash: dict | None = None):
+        """Start over. start_cash ({venue: Decimal}) starts each app at that amount
+        instead of an even split of the bankroll."""
+        if start_cash is not None:
+            bankroll = sum(start_cash.values(), Decimal(0))
         bankroll = money(str(bankroll or self.settings.bankroll))
         if not bankroll.is_finite() or not 100 <= bankroll <= 10_000_000:
             raise ValueError('Bankroll must be from $100 to $10,000,000')
+        meta = [('bankroll', str(bankroll)), ('started_at', str(self.clock())),
+                ('venues', json.dumps(list(self.settings.venues)))]
+        if start_cash is not None:
+            meta.append(('start_cash', json.dumps({v: str(a) for v, a in start_cash.items()})))
         with self.db:
             self.db.execute('DELETE FROM paper_trades')
             self.db.execute('DELETE FROM paper_meta')
             self.db.execute('DELETE FROM paper_transfers')
-            self.db.executemany('INSERT INTO paper_meta VALUES (?,?)', [
-                ('bankroll', str(bankroll)), ('started_at', str(self.clock())),
-                ('venues', json.dumps(list(self.settings.venues)))])
+            self.db.executemany('INSERT INTO paper_meta VALUES (?,?)', meta)
         return self.summary()
+
+    def reset_from_real(self, data_dir):
+        """Start paper trading from your real cash per app (saved by `keys`)."""
+        from .balances import load
+        real = load(data_dir)
+        if real is None:
+            raise ValueError('No recent real balances: run `python -m arbwatch keys` first')
+        cash = {v: real['cash'].get(v, Decimal(0)) for v in self.settings.venues}
+        total = sum(cash.values(), Decimal(0))
+        if total < 100:
+            raise ValueError(f'Your apps hold ${total:,.2f} in total; paper needs at least $100. '
+                             'Deposit first, or reset with a pretend bankroll.')
+        return self.reset(start_cash=cash)
 
     # ---------- state ----------
     def trades(self):
@@ -169,6 +188,9 @@ class Paper:
         venues = json.loads(self.meta('venues') or '[]') or list(self.settings.venues)
         start = (money(self.meta('bankroll')) / len(venues)).quantize(CENT, ROUND_FLOOR)
         cash = {v: start for v in venues}
+        if self.meta('start_cash'):  # Started from real balances.
+            cash = {v: money(a) for v, a in json.loads(self.meta('start_cash')).items() if v in venues}
+            cash.update({v: Decimal(0) for v in venues if v not in cash})
         locked = {v: Decimal(0) for v in venues}
         for t in rows if rows is not None else self.trades():
             if t['status'] not in ('open', 'settled'):

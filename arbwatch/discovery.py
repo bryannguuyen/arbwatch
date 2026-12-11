@@ -107,7 +107,8 @@ def polymarket_identity(m: dict, league: League = NBA):
 
 
 def match_nba(kalshi: list[dict], polymarket: list[dict], now: float,
-              horizon_hours: float, max_games: int, league: League = NBA) -> tuple[list[Match], dict]:
+              horizon_hours: float, max_games: int, league: League = NBA,
+              since_seconds: float = 0) -> tuple[list[Match], dict]:
     """Match one league's games (NBA by default; the name predates other leagues)."""
     index = defaultdict(list)
     rejected = 0
@@ -121,7 +122,7 @@ def match_nba(kalshi: list[dict], polymarket: list[dict], now: float,
     for m in polymarket:
         try:
             day, teams, long, short, start = polymarket_identity(m, league)
-            if not now < start <= now + horizon_hours * 3600:
+            if not now - since_seconds < start <= now + horizon_hours * 3600:
                 excluded += 1
                 continue
             potential[(day, teams)].append((m, long, short, start))

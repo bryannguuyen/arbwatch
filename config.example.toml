@@ -16,12 +16,13 @@ fee_profile = "unknown" # "standard_direct" only for official apps with standard
 min_seconds_to_start = 60
 novig = false # true: also show Novig prices (public data, no key).
 novig_alerts = false # true: Novig pairs can alert too (needs novig = true; alerts also need "conditional" + "standard_direct").
+in_play = false # true: also watch games that already started (free, every few seconds). Alerts pause from 1 min before tipoff to 2 min after.
 
 [oddsapi] # Used when source = "oddsapi" or "all". Free key: https://the-odds-api.com
 api_key = "" # Paste your key here. config.toml is never committed; the key is never logged.
 sports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl"] # 1 credit each per scan, skipped free when no games. ["upcoming"] = next 8 games in ANY sport for 1 credit.
 markets = ["h2h"] # Add "spreads" and/or "totals"; each one adds 1 credit per scan.
-bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California. Add "gemini" for Gemini Predictions game winners (NBA, NCAAB, NHL, MLB): read free from Gemini, never sent to The Odds API, never alerted.
+bet_venues = ["kalshi", "polymarket_us", "novig", "prophetx"] # Legal in California. Add "gemini" for Gemini Predictions game winners (NBA, NCAAB, NHL, MLB): read free from Gemini, never sent to The Odds API; alerts only on NBA/NHL pregame winners (reviewed rules).
 # ProphetX's own prices instead of the Odds API's (fresher, no credits). Read only: arbwatch
 # can't place orders with this key. Make one in ProphetX: menu > API Integration > Create token.
 # prophetx_direct = true

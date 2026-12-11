@@ -119,8 +119,10 @@ def validate_transaction(raw, now=None):
             'at': _when(raw, 'at', now), 'note': _text(raw, 'note', 300)}
 
 
-def summary(bets: list, transactions: list) -> dict:
-    """Balances per venue, realized P&L and results by kind (arb / +EV / ...)."""
+def summary(bets: list, transactions: list, real=None) -> dict:
+    """Balances per venue, realized P&L and results by kind (arb / +EV / ...).
+    real: {'checked_at', 'cash': {venue: Decimal}} from `keys`; when given, move-money
+    tips use your actual cash in each app instead of the hand-entered log."""
     venues = {v: {'deposits': Decimal(0), 'withdrawals': Decimal(0), 'adjustments': Decimal(0),
                   'staked': Decimal(0), 'returned': Decimal(0), 'open': Decimal(0)} for v in VENUES}
     for t in transactions:
@@ -162,7 +164,10 @@ def summary(bets: list, transactions: list) -> dict:
         'clv': {'bets': len(clvs), 'average': str(round(sum(clvs) / len(clvs), 4)) if clvs else None,
                 'beat_close': sum(c > 0 for c in clvs), 'expected_profit': str(expected.quantize(Decimal('0.01'))),
                 'actual_profit': str(actual.quantize(Decimal('0.01')))},
-        'rebalance': rebalance({n: money(v['balance']) for n, v in out_venues.items() if n != 'other'}),
+        'rebalance': rebalance({v: a for v, a in real['cash'].items() if v in VENUES} if real else
+                               {n: money(v['balance']) for n, v in out_venues.items() if n != 'other'}),
+        'real_cash': None if not real else {'checked_at': real['checked_at'],
+                                            'cash': {v: str(a) for v, a in real['cash'].items()}},
         'by_kind': {k: {**v, 'staked': str(v['staked']), 'profit': str(v['profit'])}
                     for k, v in kinds.items() if v['bets']},
         'note': 'Self-reported; not reconciled with any venue account.',
@@ -174,7 +179,7 @@ class Ledger:
         self.db = db
         initialize(db)
 
-    def list(self, archived=False):
+    def list(self, archived=False, real=None):
         bets = [dict(id=r[0], updated_at=r[1], payload=json.loads(r[2])) for r in self.db.execute(
             'SELECT id,updated_at,payload FROM bets WHERE archived=? ORDER BY id DESC', (int(archived),))]
         for b in bets:
@@ -187,7 +192,7 @@ class Ledger:
         live = bets if not archived else [dict(payload=json.loads(r[0])) for r in self.db.execute(
             'SELECT payload FROM bets WHERE archived=0')]
         return {'bets': bets, 'transactions': txs,
-                'summary': summary([b['payload'] for b in live], [t['payload'] for t in txs])}
+                'summary': summary([b['payload'] for b in live], [t['payload'] for t in txs], real)}
 
     def save_bet(self, raw, oid=None):
         bet, now = validate_bet(raw), time.time()

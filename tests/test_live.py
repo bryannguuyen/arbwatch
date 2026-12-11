@@ -96,6 +96,23 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(match_nba([m.kalshi], [m.polymarket], m.start_at, 48, 20)[0], [])
         self.assertEqual(match_nba([m.kalshi], [m.polymarket], m.start_at - 49 * 3600, 48, 20)[0], [])
 
+    def test_in_play_keeps_started_games_for_a_few_hours(self):
+        m = self.matched()[0]
+        args = ([m.kalshi], [m.polymarket], m.start_at + 3600, 48, 20)
+        self.assertEqual(match_nba(*args)[0], [])
+        self.assertEqual(len(match_nba(*args, since_seconds=4 * 3600)[0]), 1)
+        self.assertEqual(match_nba([m.kalshi], [m.polymarket], m.start_at + 5 * 3600, 48, 20,
+                                   since_seconds=4 * 3600)[0], [])
+
+    def test_start_blockers_pregame_vs_in_play(self):
+        m = self.matched()[0]
+        off = self.tracker()
+        on = self.tracker(LiveSettings(in_play=True))
+        for t, delta, blocked in ((off, -3600, False), (off, -30, True), (off, 3600, True),
+                                  (on, -3600, False), (on, -30, True), (on, 60, True), (on, 3600, False)):
+            with self.subTest(in_play=t.settings.in_play, delta=delta):
+                self.assertEqual(bool(t.start_blockers(m, m.start_at + delta)), blocked)
+
     def test_poll_fetches_real_books_without_creating_eligible_candidates(self):
         t = self.tracker()
         books = t.poll()
