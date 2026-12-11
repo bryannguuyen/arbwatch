@@ -44,10 +44,11 @@ def eastern_dates(start: float) -> set[str]:
     return {(utc - timedelta(hours=h)).date().isoformat() for h in (4, 5)}
 
 
-def nba_identity(market: dict, event: dict, league=NBA):
-    """Return (dates, teams, outcome ids by team, start) for a pregame moneyline.
-    Teams are Kalshi codes (Novig's names are mapped per league)."""
-    if (event.get('league') != league.novig_league or event.get('status') != 'OPEN_PREGAME'
+def nba_identity(market: dict, event: dict, league=NBA, in_play=False):
+    """Return (dates, teams, outcome ids by team, start) for an open moneyline (pregame,
+    or in-game too with in_play). Teams are Kalshi codes (Novig's names are mapped per league)."""
+    statuses = ('OPEN_PREGAME', 'OPEN_INGAME') if in_play else ('OPEN_PREGAME',)
+    if (event.get('league') != league.novig_league or event.get('status') not in statuses
             or event.get('eventId') != market.get('eventId')
             or market.get('marketType') != 'MONEY' or market.get('status') != 'OPEN'
             or market.get('strike', '0') not in ('0', None)):
@@ -74,14 +75,14 @@ def nba_identity(market: dict, event: dict, league=NBA):
     return eastern_dates(start), tuple(sorted(by_team)), by_team, start
 
 
-def index_nba(markets: list[dict], events: list[dict], league=NBA) -> tuple[dict, dict]:
+def index_nba(markets: list[dict], events: list[dict], league=NBA, in_play=False) -> tuple[dict, dict]:
     """Index unambiguous games by (Eastern date, sorted team codes); league-prefixed
     keys for leagues other than the NBA."""
     events_by_id = {e.get('eventId'): e for e in events if isinstance(e, dict)}
     found, rejected = defaultdict(list), 0
     for m in markets:
         try:
-            dates, teams, by_team, start = nba_identity(m, events_by_id[m.get('eventId')], league)
+            dates, teams, by_team, start = nba_identity(m, events_by_id[m.get('eventId')], league, in_play)
         except (ValueError, KeyError, TypeError, AttributeError):
             rejected += 1
             continue
@@ -147,12 +148,13 @@ def normalize(game: dict, book: dict, long_team: str, short_team: str,
     return books
 
 
-def coefficient(market: dict) -> Decimal:
-    fee = market.get('fee')
-    phase = fee.get('preGame') if isinstance(fee, dict) else None
+def coefficient(market: dict, live: bool = False) -> Decimal:
+    """Taker fee coefficient for the phase a fill would match in (live = in-game rate)."""
+    fee, name = market.get('fee'), 'live' if live else 'preGame'
+    phase = fee.get(name) if isinstance(fee, dict) else None
     if phase is None:
-        # `null` means pregame fills are not charged, per the MarketFee schema.
-        if isinstance(fee, dict) and 'preGame' in fee:
+        # `null` means that phase is not charged, per the MarketFee schema.
+        if isinstance(fee, dict) and name in fee:
             return Decimal(0)
         raise ValueError('Missing Novig fee')
     value = money(phase.get('coefficient'))
