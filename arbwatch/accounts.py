@@ -39,6 +39,9 @@ NAMES = {'kalshi': 'Kalshi', 'polymarket_us': 'Polymarket US', 'novig': 'Novig',
 ENV = {'kalshi_key_id': 'KALSHI_KEY_ID', 'kalshi_private_key_file': 'KALSHI_PRIVATE_KEY_FILE',
        'polymarket_key_id': 'POLYMARKET_KEY_ID', 'polymarket_secret_key': 'POLYMARKET_SECRET_KEY',
        'novig_key_id': 'NOVIG_KEY_ID', 'novig_private_key_file': 'NOVIG_PRIVATE_KEY_FILE',
+       # Management key made on paper.novig.com, only for `pilot setup-novig` (play money).
+       'novig_paper_key_id': 'NOVIG_PAPER_KEY_ID',
+       'novig_paper_private_key_file': 'NOVIG_PAPER_PRIVATE_KEY_FILE',
        'gemini_api_key': 'GEMINI_API_KEY', 'gemini_api_secret': 'GEMINI_API_SECRET'}
 
 

@@ -481,6 +481,36 @@ After waiting:
 Rechecks share `[oddsapi] max_credits_per_day` with scans but never delay the next scan.
 Gemini legs are skipped (Gemini isn't on the Odds API). Nothing is ever bet.
 
+## Auto-arb pilot (play money)
+
+A practice run of a real auto-placer, before any real money. With `[pilot] enabled = true`,
+`run` hands every two-way arb on Kalshi, Polymarket US, Novig and ProphetX to the pilot. It:
+
+- sizes the arb to a small play bankroll ($200 split over the 4 apps, $20 per arb by default)
+  and the cash left in each app, with money held until the game settles;
+- places the leg most likely to fail first (a Novig paper order, else ProphetX);
+- places the second leg, and if that misses, gets out of the first leg and books the loss;
+- stops by itself on a daily loss limit, an order whose state it can't confirm, a leftover
+  open position, or Novig refusing the key or location check.
+
+Novig NBA/NHL pregame moneyline legs are **real orders on Novig's paper exchange** (play
+money, `api.paper.novig.com`; the host is fixed in code). Every other leg is simulated with
+the same fill odds as paper trading. Nothing is sent to Kalshi, Polymarket US or ProphetX.
+
+One-time Novig paper setup: log in at paper.novig.com, open Profile > Settings > Novig API,
+create a key (it downloads a .pem), put its id and file in `[keys]` as `novig_paper_key_id`
+and `novig_paper_private_key_file`, then run `python -m arbwatch pilot setup-novig`. That opens
+a paper subaccount with its own trading key (saved in `data/keys/`) and moves a quarter of the
+pilot bankroll into it. Novig also needs a location check from its phone app in the last 3 days.
+
+```
+python -m arbwatch pilot            # results, cash per app, kill switch state
+python -m arbwatch pilot stop       # kill switch on
+python -m arbwatch pilot resume     # kill switch off
+python -m arbwatch pilot csv        # data/pilot.csv
+python -m arbwatch pilot reset      # start the play bankroll over
+```
+
 ## Venue API keys (read only)
 
 `python -m arbwatch keys` checks each venue key you put in the `[keys]` table of

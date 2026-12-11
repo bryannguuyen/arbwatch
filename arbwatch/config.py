@@ -10,6 +10,7 @@ from .live import LiveSettings
 from .oddsapi import OddsSettings, load_settings as load_odds
 from .paper import PaperSettings, load_settings as load_paper
 from .shadow import ShadowSettings, load_settings as load_shadow
+from .pilot import PilotSettings, load_settings as load_pilot
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Config:
     paper: PaperSettings = PaperSettings()
     quiet_hours: str = ""  # "23:00-08:00": hold phone alerts (board still shows them).
     shadow: ShadowSettings = ShadowSettings()  # Recheck arbs a few seconds later (read only).
+    pilot: PilotSettings = PilotSettings()  # Auto-arb practice on play money.
 
 
 def load(path: str | Path) -> Config:
@@ -119,4 +121,4 @@ def load(path: str | Path) -> Config:
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
                   cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})), quiet,
-                  load_shadow(raw))
+                  load_shadow(raw), load_pilot(raw))
