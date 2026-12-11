@@ -147,6 +147,11 @@ key; it can't place, change or cancel an order. NFL stays on the Odds API's pric
 settles ties at a price now, not yet reviewed), and only half-point spreads and totals are used.
 Keep the keys in `config.toml` on your own computer; never commit or share them.
 
+**Scan only during set hours.** With `auto_scan = true`, add `scan_windows = ["17:15-20:45"]`
+under `[oddsapi]` and `run` only spends credits inside those hours (24-hour clock, your
+computer's time zone; several windows are fine). Scans inside a window are spaced by
+`min_minutes_between_calls` and still stop at `max_credits_per_day`. Scan now ignores the windows.
+
 ## Both feeds at once: `source = "all"`
 
 `source = "all"` runs the two feeds in one tracker and sends phone alerts from both:
