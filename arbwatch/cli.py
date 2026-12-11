@@ -115,13 +115,13 @@ def start_kalshi_stream(cfg, stop, logger):
     try:
         with open(cfg.path, 'rb') as f:
             keys = accounts.keys_from(tomllib.load(f))
+        if not (keys.get('kalshi_key_id') and keys.get('kalshi_private_key_file')):
+            logger.warning('Kalshi stream off: add kalshi_key_id and kalshi_private_key_file to [keys]')
+            return None
         key = accounts._read_pem(keys.get('kalshi_private_key_file'))
     except (OSError, ValueError, accounts.KeyCheckError) as exc:
         logger.warning('Kalshi stream off: %s', exc if isinstance(exc, accounts.KeyCheckError)
                        else type(exc).__name__)
-        return None
-    if not keys.get('kalshi_key_id'):
-        logger.warning('Kalshi stream off: add kalshi_key_id to [keys]')
         return None
     stream = kalshi_stream.KalshiStream(keys.get('kalshi_key_id'), key, stop)
     stream.start()
@@ -233,12 +233,25 @@ class Runner:
     def pilot_step(self, new_arbs=()):
         if self.pilot_run is None or not new_arbs:
             return
+        self._retune_hourly()
         try:
             for r in self.pilot_run.take(new_arbs):
                 self.logger.info('PILOT %s %s (%s)', r['status'], r['title'], r['reason'] or r['profit'])
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, ArithmeticError) as exc:
             self.logger.warning('Pilot step failed (%s)', type(exc).__name__)
         pilot_alert(self.cfg, self.pilot_run, self.logger)
+
+    def _retune_hourly(self):
+        """Pilot fills follow shadow mode's latest measurements (once an hour, local files only)."""
+        from . import pilot
+        now = time.time()
+        if not self.cfg.pilot.self_tune or now - getattr(self, 'tuned_at', now) < 3600:
+            self.tuned_at = getattr(self, 'tuned_at', now)
+            return
+        self.tuned_at = now
+        rates = pilot.tuned_rates(retune(self.cfg, self.logger))
+        if rates and hasattr(self.pilot_run.sim, 'rates'):
+            self.pilot_run.sim.rates = rates
 
     def free_step(self):
         """Between scans: fresh ProphetX + direct-feed prices on the last scan's games."""
@@ -526,9 +539,44 @@ def make_pilot(cfg, logger):
             venue = pilot.NovigPaper(client)
         else:
             logger.info('Pilot: no Novig paper key yet (`pilot setup-novig`); Novig legs simulated')
-    logger.info('Pilot on (play money): $%s bankroll, $%s per arb, stops at -$%s a day',
-                cfg.pilot.bankroll, cfg.pilot.max_per_arb, cfg.pilot.daily_loss_stop)
-    return pilot.Pilot(cfg.data_dir / 'pilot.db', cfg.pilot, venue)
+    logger.info('Pilot on (play money): $%s bankroll, $%s per arb, stops at -$%s a day, orders %s',
+                cfg.pilot.bankroll, cfg.pilot.max_per_arb, cfg.pilot.daily_loss_stop,
+                'both legs at once' if cfg.pilot.order_mode == 'together' else 'risky leg first')
+    rates = None
+    if cfg.pilot.self_tune:
+        rates = pilot.tuned_rates(retune(cfg, logger))
+        if rates:
+            logger.info('Pilot: simulated fills tuned from shadow mode (pregame %.0f%%, live %.0f%% per leg)',
+                        rates[False][0] * 100, rates[True][0] * 100)
+    return pilot.Pilot(cfg.data_dir / 'pilot.db', cfg.pilot, venue, rates=rates)
+
+
+def retune(cfg, logger=None):
+    """Recompute data/tuning.json from shadow.db. Returns the tuning (or None)."""
+    from . import pilot, tuning
+    try:
+        data = tuning.tune(cfg.data_dir / 'shadow.db', pilot.priors(cfg.paper), time.time())
+        tuning.save(cfg.data_dir / 'tuning.json', data)
+        return tuning.load(cfg.data_dir / 'tuning.json', now=time.time())
+    except (OSError, ValueError, TypeError, ArithmeticError) as exc:
+        if logger:
+            logger.warning('Self-tuning skipped (%s)', type(exc).__name__)
+        return None
+
+
+def tune_command(cfg):
+    from . import pilot, tuning
+    data = retune(cfg)
+    if data is None:
+        print('Could not tune (shadow.db unreadable?). Estimates unchanged.')
+        return 1
+    print(tuning.describe(pilot.priors(cfg.paper), data))
+    r = data['rates']
+    if not any(m.get('n', 0) >= tuning.MIN_SAMPLES for m in data['measured'].values()):
+        return 0
+    print('\nTo use the measured miss rates for paper trading too, put these in [paper]:\n'
+          f"  miss_rate = \"{r['pregame']['miss_rate']}\"\n  live_miss_rate = \"{r['live']['miss_rate']}\"")
+    return 0
 
 
 def pilot_alert(cfg, p, logger):
@@ -628,7 +676,7 @@ def keys_command(cfg, config_path, new_novig=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow", "pilot", "report", "streams"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow", "pilot", "report", "streams", "tune"])
     parser.add_argument("action", nargs="?", default="status",
                         choices=["status", "stop", "resume", "reset", "csv", "setup-novig"],
                         help="pilot: what to do (default status)")
@@ -706,6 +754,8 @@ def main(argv=None):
             return report_command(cfg)
         if args.command == "streams":
             return streams_command(cfg)
+        if args.command == "tune":
+            return tune_command(cfg)
         if args.command == "pilot":
             return pilot_command(cfg, args.config, args.action)
         if args.command == "keys":

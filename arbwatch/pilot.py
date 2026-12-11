@@ -75,6 +75,7 @@ class PilotSettings:
     # (a miss on leg 1 costs nothing). "together": both legs at the same moment (faster, so
     # leg 2's price has no time to move, but a miss on either leg means an unwind).
     order_mode: str = 'risky_first'
+    self_tune: bool = True  # Use data/tuning.json (measured by shadow mode) for simulated legs.
 
 
 def load_settings(raw) -> PilotSettings:
@@ -85,7 +86,7 @@ def load_settings(raw) -> PilotSettings:
     unknown = set(table) - set(PilotSettings.__dataclass_fields__)
     if unknown:
         raise ValueError(f'Unknown [pilot] setting: {sorted(unknown)[0]}')
-    for name in ('enabled', 'novig_paper'):
+    for name in ('enabled', 'novig_paper', 'self_tune'):
         if type(table.get(name, False)) is not bool:
             raise ValueError(f'[pilot] {name} must be true or false')
 
@@ -105,7 +106,8 @@ def load_settings(raw) -> PilotSettings:
         raise ValueError('[pilot] order_mode must be "risky_first" or "together"')
     return PilotSettings(table.get('enabled', False), dec('bankroll', '20', '100000'),
                          dec('max_per_arb', '2', '10000'), dec('daily_loss_stop', '1', '100000'),
-                         per_day, table.get('novig_paper', True), float(hours), mode)
+                         per_day, table.get('novig_paper', True), float(hours), mode,
+                         table.get('self_tune', True))
 
 
 def _day(ts):
@@ -125,12 +127,15 @@ class Simulated:
     """A pretend order: fills with LEG_FILL odds and loses SLIPPAGE of its payout."""
     mode = 'sim'
 
-    def __init__(self, rand=random.random):
+    def __init__(self, rand=random.random, rates=None):
         self.rand = rand
+        # {live: (leg fill, slippage)}: tuned from shadow mode when available.
+        self.rates = rates or {live: (LEG_FILL[live], SLIPPAGE[live]) for live in (False, True)}
 
     def buy(self, leg, live):
-        filled = self.rand() < LEG_FILL[live]
-        payout = _cents(leg['stake'] * leg['odds'] * (1 - SLIPPAGE[live]))
+        fill, slip = self.rates[live]
+        filled = self.rand() < fill
+        payout = _cents(leg['stake'] * leg['odds'] * (1 - slip))
         return {'ok': filled, 'cost': leg['stake'], 'payout': payout, 'mode': self.mode,
                 'status': 'FILLED' if filled else 'MISSED', 'price': None, 'qty': None}
 
@@ -219,13 +224,33 @@ class NovigPaper:
         return r
 
 
+def priors(paper=None) -> dict:
+    """The starting estimates, in tuning.py's shape."""
+    miss = {False: 0.25, True: 0.5} if paper is None else {False: float(paper.miss_rate),
+                                                          True: float(paper.live_miss_rate)}
+    return {('live' if live else 'pregame'): {'leg_fill': LEG_FILL[live], 'slippage': float(SLIPPAGE[live]),
+                                              'miss_rate': miss[live]} for live in (False, True)}
+
+
+def tuned_rates(data) -> dict | None:
+    """Simulated() rates from a tuning.json, or None to keep the estimates."""
+    if not data:
+        return None
+    out = {}
+    for live in (False, True):
+        r = data['rates'].get('live' if live else 'pregame') or {}
+        out[live] = (float(r.get('leg_fill', LEG_FILL[live])),
+                     Decimal(str(r.get('slippage', SLIPPAGE[live]))))
+    return out
+
+
 # ---------- the pilot ----------
 class Pilot:
     def __init__(self, path, settings: PilotSettings, novig=None, sim=None, clock=time.time,
-                 rand=random.random):
+                 rand=random.random, rates=None):
         self.settings, self.clock, self.rand = settings, clock, rand
         self.novig = novig if settings.novig_paper else None
-        self.sim = sim or Simulated(rand)
+        self.sim = sim or Simulated(rand, rates)
         self.db = sqlite3.connect(path, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
