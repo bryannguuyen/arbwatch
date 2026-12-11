@@ -327,10 +327,10 @@ def fetch_raw(session, sport_keys, clock=time.time) -> dict:
     return {'at': at, 'keys': frozenset(keys), 'rows': rows}
 
 
-def build_games(raw, stream=None, now=None, rest_max_age=20) -> list[dict]:
+def build_games(raw, stream=None, now=None, rest_max_age=30) -> list[dict]:
     """Games from a REST snapshot. With a live stream, pushed prices go on top; a game the
-    stream can't vouch for keeps its REST prices only while the snapshot is under
-    rest_max_age seconds old (today's 20-second refresh), else it is left out."""
+    stream can't vouch for keeps its REST prices (stamped with their real age) only while
+    the snapshot is under rest_max_age seconds old, else it is left out."""
     now = time.time() if now is None else now
     games = []
     for e, markets, key in raw['rows']:

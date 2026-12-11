@@ -381,10 +381,12 @@ class ProphetXChannelTests(unittest.TestCase):
         out = pxs.overlay([ML, SPREAD], {501: new})
         self.assertEqual(out[0]['selections'], new['selections'])
         self.assertIs(out[1], SPREAD)
-        self.assertIsNone(pxs.overlay([ML, SPREAD], {502: new}))  # Spread change: can't place it.
-        self.assertIsNone(pxs.overlay([ML], {777: new}))  # Unknown market.
+        self.assertEqual(pxs.overlay([ML, SPREAD], {502: new}), [ML])  # Changed spread: dropped.
+        self.assertEqual(pxs.overlay([ML], {777: new}), [ML])  # A market we don't read.
         self.assertEqual(pxs.overlay([ML], {501: None})[0]['status'], 'deleted')
         self.assertEqual(pxs.overlay([ML], {}), [ML])
+        no_id = {k: v for k, v in ML.items() if k != 'id'}
+        self.assertIsNone(pxs.overlay([no_id], {}))  # Can't match pushes: not vouched.
 
 
 class FakeStream:
@@ -411,9 +413,11 @@ class ProphetXBuildTests(unittest.TestCase):
         self.assertEqual(g['lines']['depth'][('h2h', 'Utah Jazz')], D('80'))
 
     def test_unvouched_game_keeps_rest_only_while_young(self):
-        self.assertEqual(len(prophetx.build_games(self.raw, FakeStream(None), 115)), 1)
-        self.assertEqual(prophetx.build_games(self.raw, FakeStream(None), 125), [])
-        self.assertEqual(prophetx.build_games(self.raw, FakeStream({502: {}}), 105), [])
+        self.assertEqual(len(prophetx.build_games(self.raw, FakeStream(None), 125)), 1)
+        self.assertEqual(prophetx.build_games(self.raw, FakeStream(None), 135), [])
+        g = prophetx.build_games(self.raw, FakeStream({502: {}}), 105)[0]
+        self.assertEqual(g['lines']['spreads'], {})  # The changed spread is gone, moneyline stays.
+        self.assertTrue(g['lines']['h2h'])
 
     def test_placeholder_selection_is_skipped(self):
         empty = {**ML, 'selections': [[{'name': 'Los Angeles Lakers', 'price': 0, 'value': 0}],

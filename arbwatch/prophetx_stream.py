@@ -11,9 +11,9 @@ When the pushed prices count as current (fail closed otherwise):
   same connection, and the connection has stayed alive since (a reconnect starts over).
 - Something arrived within ALIVE_SECONDS (ProphetX health checks come every 5 s, and we
   ping too).
-- Every pushed change after the snapshot is for a market we can place exactly: a
-  full-game moneyline by its market id. A change to anything else (a spread or total
-  strike) drops that game until the next REST snapshot.
+- Pushed full-game moneylines replace the snapshot's (matched by market id). A pushed
+  change to anything else (a spread or total strike) drops that one market until the
+  next REST snapshot, since its old prices are stale.
 
 Setup needs only the ProphetX keys already in [oddsapi]; nothing here can place an order.
 """
@@ -99,24 +99,27 @@ class Channels:
 
 
 def overlay(markets, pushed):
-    """REST markets with pushed moneyline prices laid over them, or None to drop the game.
-    Only a full-game moneyline matched by its market id is replaced; any other pushed
-    change means the snapshot is out of date in a way we can't fix, so the game is left out."""
-    if not pushed:
-        return markets
-    out, used = [], set()
+    """REST markets with pushed changes applied, or None when the game can't be vouched for.
+
+    - A full-game moneyline (matched by market id) gets the pushed prices.
+    - Any other market that changed (a spread or total strike) is dropped until the next
+      REST snapshot: we can't place its pushed prices exactly, and its old ones are stale.
+    - A push for a market id the snapshot doesn't have is a market we don't read; ignored.
+    - If any REST market has no id, pushes can't be matched at all: None.
+    """
+    if any(not isinstance(m, dict) or m.get('id') is None for m in markets):
+        return None
+    out = []
     for m in markets:
-        mid = m.get('id') if isinstance(m, dict) else None
-        if mid in pushed:
-            if m.get('type') != 'moneyline' or m.get('sub_type') != 'moneyline' or m.get('market_strikes'):
-                return None
-            info = pushed[mid]
-            m = {**m, 'selections': (info or {}).get('selections') or []}
-            if info is None:
-                m['status'] = 'deleted'
-            used.add(mid)
-        out.append(m)
-    return out if used == set(pushed) else None
+        if m['id'] not in pushed:
+            out.append(m)
+            continue
+        if m.get('type') != 'moneyline' or m.get('sub_type') != 'moneyline' or m.get('market_strikes'):
+            continue  # Changed, and not something we can rebuild: leave it out.
+        info = pushed[m['id']]
+        out.append({**m, 'selections': (info or {}).get('selections') or [],
+                    **({'status': 'deleted'} if info is None else {})})
+    return out
 
 
 class ProphetXStream:
