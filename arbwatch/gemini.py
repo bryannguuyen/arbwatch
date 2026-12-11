@@ -5,7 +5,9 @@ Polymarket US and Novig. arbwatch adds its game-winner asks, plus full-game spre
 totals on the lines other books post, as a "gemini" bookmaker on the matching Odds API
 games at each scan, so arbs and +EV include it for free. Only .5 lines (no pushes).
 
-Fail closed: only two-team games with both sides open and priced; football and
+Fail closed: pregame only (REST prices lag live games); only prices backed by a resting
+order (bestAsk / bestBid; prices.buy falls back to the last trade on an empty book);
+only two-team games with both sides open and priced; football and
 anything with a draw stay out until their tie rules are reviewed; Gemini legs never
 send phone alerts (settlement rules unreviewed). REST prices carry no size.
 """
@@ -38,6 +40,18 @@ def _price(value):
     return p if p.is_finite() and 0 < p < 1 else None
 
 
+def book_asks(contract):
+    """(yes ask, no ask) backed by a resting order, else None for that side.
+
+    Gemini's prices.buy falls back to the last trade price when a side of the book is
+    empty (common late in live games), which looks like a real ask but can't be bought.
+    Only bestAsk (buy Yes) and bestBid (buy No at 1 - bid) are real orders."""
+    prices = (contract or {}).get('prices') or {}
+    yes = _price(prices.get('bestAsk'))
+    bid = _price(prices.get('bestBid'))
+    return yes, (None if bid is None else 1 - bid)
+
+
 def games(data) -> list[dict]:
     """Two-team game winners: {'home', 'away', 'start', 'asks': {team: best ask}, 'ticker'}."""
     out = []
@@ -57,7 +71,7 @@ def games(data) -> list[dict]:
             asks = {}
             for side, other in (('home', 'away'), ('away', 'home')):
                 # Backing a team: its Yes, or the other team's No (same payout).
-                buys = [_price(by_side[side]['prices']['buy'].get('yes')), _price(by_side[other]['prices']['buy'].get('no'))]
+                buys = [book_asks(by_side[side])[0], book_asks(by_side[other])[1]]
                 buys = [b for b in buys if b is not None]
                 if buys:
                     asks[names[side]] = min(buys)
@@ -108,8 +122,7 @@ def lines(nested, aliases, names) -> dict:
                 v = _half(strike.get('value'))
                 if strike.get('type') != 'over' or v is None or c.get('status') != 'active' or c.get('marketState') != 'open':
                     continue
-                buy = (c.get('prices') or {}).get('buy') or {}
-                yes, no = _price(buy.get('yes')), _price(buy.get('no'))
+                yes, no = book_asks(c)
                 if kind == 'totals':
                     put(out['totals'], ('Over', v), yes)
                     put(out['totals'], ('Under', v), no)
@@ -167,6 +180,8 @@ def attach(events: list, found: list, now: float) -> int:
         if len(cands) != 1:
             continue  # None, or two Gemini games for one matchup: don't guess.
         g = cands[0]
+        if g['start'] <= now:
+            continue  # In play: Gemini's REST prices lag live games. Pregame only for now.
         markets = [{'key': 'h2h', 'last_update': stamp,
                     'outcomes': [{'name': teams[norm(team)], 'price': str(1 / ask)} for team, ask in g['asks'].items()]}]
         posted = posted_lines(ev)
