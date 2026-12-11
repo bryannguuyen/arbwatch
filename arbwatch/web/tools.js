@@ -650,8 +650,9 @@ TOOLS.paper = {
           <li>Takes each arb at its full size, never past an app's bet limit or the cash in that app</li>
           ${s.max_stake_pct ? `<li>Up to ${plainPct(s.max_stake_pct)} of the bankroll per arb</li>` : ''}
           ${n(s.min_stake) > 0 ? `<li>Skips arbs under ${money(n(s.min_stake))} total</li>` : ''}
-          <li>${plainPct(s.miss_rate)} of arbs are “missed” (price moved before both bets went in)</li>
-          <li>${plainPct(s.slippage)} of the stake lost to worse fills</li>
+          <li>${plainPct(s.miss_rate)} of pregame arbs and ${plainPct(s.live_miss_rate)} of live arbs are “missed” (price moved before both bets went in)</li>
+          <li>${plainPct(s.slippage)} of the stake lost to worse fills pregame, ${plainPct(s.live_slippage)} live</li>
+          <li>Arbs returning over ${plainPct(s.max_roi)} are skipped as stale prices</li>
           <li>One position per market; settles ${esc(s.settle_hours)}h after start (or when a Kalshi/Poly market closes)</li>
           <li>Cash evened out across apps every ${esc(s.rebalance_days)} days</li>
           <li>Change these under <code>[paper]</code> in config.toml</li></ul></section>

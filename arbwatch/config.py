@@ -9,6 +9,7 @@ from .models import money
 from .live import LiveSettings
 from .oddsapi import OddsSettings, load_settings as load_odds
 from .paper import PaperSettings, load_settings as load_paper
+from .shadow import ShadowSettings, load_settings as load_shadow
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class Config:
     oddsapi: OddsSettings = OddsSettings()
     paper: PaperSettings = PaperSettings()
     quiet_hours: str = ""  # "23:00-08:00": hold phone alerts (board still shows them).
+    shadow: ShadowSettings = ShadowSettings()  # Recheck arbs a few seconds later (read only).
 
 
 def load(path: str | Path) -> Config:
@@ -116,4 +118,5 @@ def load(path: str | Path) -> Config:
                   (path.parent / raw.get("snapshot_path", "data/books.json")).resolve(),
                   (path.parent / raw.get("data_dir", "data")).resolve(), poll, limit,
                   url, token_env,
-                  cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})), quiet)
+                  cooldown, improvement, auth_mode, settings, odds, load_paper(raw.get('paper', {})), quiet,
+                  load_shadow(raw))

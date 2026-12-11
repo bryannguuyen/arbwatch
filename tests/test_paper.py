@@ -50,6 +50,21 @@ class Paper_(unittest.TestCase):
         self.assertEqual(D(s['bankroll']), D('4000') + D(s['realized_profit']))
         self.assertIn('Running profit', b.csv(NOW + 99999))
 
+    def test_too_good_to_be_real_is_skipped(self):
+        r = self.book().record([arb(kalshi='3.00', novig='3.00')], NOW)[0]  # 50% "arb": stale data.
+        self.assertEqual(r['status'], 'skipped')
+        self.assertIn('too good', r['reason'])
+
+    def test_live_arbs_use_live_slippage(self):
+        b = self.book(live_miss_rate=D(0), slippage=D(0), live_slippage=D('0.02'))
+        r = b.record([arb()], NOW + 3600 + 60)[0]  # Game started a minute ago.
+        self.assertEqual(r['status'], 'open')
+        t = b.summary(NOW + 3600 + 60)['trades'][0]
+        self.assertEqual(D(t['slippage']), (D(t['cost']) * D('0.02')).quantize(D('0.01')))
+        pre = self.book(slippage=D(0), live_slippage=D('0.02'))
+        pre.record([arb()], NOW)
+        self.assertEqual(D(pre.summary(NOW)['trades'][0]['slippage']), 0)
+
     def test_cash_and_bet_limits(self):
         b = self.book()
         self.assertLess(D(b.record([arb(limit=D('30'))], NOW)[0]['cost']), D('60'))

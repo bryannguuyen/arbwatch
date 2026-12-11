@@ -462,6 +462,25 @@ Delivery failures are recorded, and old alerts are not retried. Quote freshness
 is checked again before sending. ntfy click/actions behavior follows its
 [publishing documentation](https://docs.ntfy.sh/publish/#action-buttons).
 
+## Shadow mode (read only)
+
+Paper trading guesses how many arbs you'd really catch. Shadow mode measures it. With
+`[shadow] enabled = true`, every arb a scan finds is checked again 15, 45 and 120 seconds
+later (one Odds API call for just that game, market and the two apps; ProphetX legs come
+from ProphetX's own API when `prophetx_direct` is on). `python -m arbwatch shadow` prints
+what share were still arbs after each wait, by app pair, and live vs pregame:
+
+```
+Shadow mode: 24 arbs rechecked, 51 credits used.
+After waiting:
+  15s    still an arb 15/24 (62%)
+  45s    still an arb 9/24 (37%)
+  120s   still an arb 5/24 (20%)
+```
+
+Rechecks share `[oddsapi] max_credits_per_day` with scans but never delay the next scan.
+Gemini legs are skipped (Gemini isn't on the Odds API). Nothing is ever bet.
+
 ## Venue API keys (read only)
 
 `python -m arbwatch keys` checks each venue key you put in the `[keys]` table of

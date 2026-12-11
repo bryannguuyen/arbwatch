@@ -45,11 +45,16 @@ class PaperSettings:
     # limited only by the apps' bet limits and the cash you have in each app.
     max_stake_pct: Decimal | None = None  # e.g. 0.05 = never more than 5% of the bankroll.
     min_stake: Decimal = Decimal('0')  # e.g. 20 = skip arbs under $20 after sizing.
-    slippage: Decimal = Decimal('0.005')  # Lost per placed arb (worse fills), share of stake.
-    miss_rate: Decimal = Decimal('0.15')  # Share of arbs gone before you get both bets in.
+    # Pregame vs in-play, from the Dec 10 live test (estimates until shadow mode measures them):
+    # live prices move in seconds and scan data can be ~60 s old, so far more live arbs vanish.
+    slippage: Decimal = Decimal('0.005')  # Pregame: lost per placed arb (worse fills), share of stake.
+    miss_rate: Decimal = Decimal('0.25')  # Pregame: share of arbs gone before both bets are in.
     settle_hours: float = 3  # Game start + this = settled.
     rebalance_days: float = 7  # Even out cash across apps this often, like a weekly transfer. 0 = never.
     daily_summary_hour: int = 22  # Local hour for a once-a-day phone summary while `run` goes. -1 = off.
+    live_slippage: Decimal = Decimal('0.01')  # In-play fills are worse.
+    live_miss_rate: Decimal = Decimal('0.5')  # In-play: about half are gone by the time you bet.
+    max_roi: Decimal = Decimal('0.08')  # Above this the price is almost surely stale: skip it.
 
 
 def load_settings(raw) -> PaperSettings:
@@ -85,7 +90,8 @@ def load_settings(raw) -> PaperSettings:
                          dec('max_stake_pct', '0.005', '1') if 'max_stake_pct' in raw else None,
                          dec('min_stake', '0', '100000'),
                          dec('slippage', '0', '0.05'), dec('miss_rate', '0', '0.9'), float(hours),
-                         float(days), hour)
+                         float(days), hour, dec('live_slippage', '0', '0.05'),
+                         dec('live_miss_rate', '0', '0.95'), dec('max_roi', '0.005', '10'))
 
 
 def _unit(*parts) -> float:
@@ -267,13 +273,18 @@ class Paper:
                 break
             if l['stake'] > 0:
                 scale = min(scale, max(Decimal(0), cash[l['venue']]) / l['stake'])
-        if status == 'open' and _unit('miss', p['arb_key']) < float(s.miss_rate):
+        live = now >= p['settle_at'] - s.settle_hours * 3600
+        miss_rate, slippage = (s.live_miss_rate, s.live_slippage) if live else (s.miss_rate, s.slippage)
+        roi = (min(l['stake'] * l['odds'] for l in legs) / cost - 1) if cost > 0 else Decimal(0)
+        if status == 'open' and roi > s.max_roi:
+            status, reason = 'skipped', f'{roi:.0%} return is too good to be real (stale price?)'
+        if status == 'open' and _unit('miss', p['arb_key']) < float(miss_rate):
             status, reason = 'missed', 'price moved before both bets were in (simulated)'
         sized = [{**l, 'stake': (l['stake'] * scale).quantize(CENT, ROUND_FLOOR)} for l in legs]
         for l in sized:
             l['payout'] = (l['stake'] * l['odds']).quantize(CENT, ROUND_FLOOR)
         new_cost = sum(l['stake'] for l in sized)
-        slip = (new_cost * s.slippage).quantize(CENT)
+        slip = (new_cost * slippage).quantize(CENT)
         profit = min(l['payout'] for l in sized) - new_cost - slip
         if status == 'open' and (new_cost <= 0 or new_cost < s.min_stake):
             low = min(cash, key=cash.get)
