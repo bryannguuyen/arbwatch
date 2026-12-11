@@ -116,6 +116,29 @@ def run(cfg, once=False):
             shadow = Shadow(cfg.data_dir / 'shadow.db', odds, cfg.shadow)
             logger.info('Shadow mode on: rechecking arbs after %s s (read only)', cfg.shadow.delays)
 
+        refresher = None
+        if odds is not None and (cfg.oddsapi.prophetx_direct or cfg.source == 'all'):
+            from .freerefresh import FreeRefresh
+            refresher = FreeRefresh(odds)
+
+        def free_step():
+            """Between scans: fresh ProphetX + direct-feed prices on the last scan's games."""
+            if refresher is None or odds.fresh:
+                return
+            try:
+                alerts, found = refresher.run(live.report if live is not None else None)
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, AttributeError) as exc:
+                logger.warning('Free refresh failed (%s)', type(exc).__name__)
+                return
+            if found:
+                logger.info('Free refresh: %d arb(s) on fresh ProphetX/direct prices', len(found))
+                paper_take(found)
+                shadow_step(found)
+                pilot_step(found)
+            if alerts:
+                deliver(store.record(alerts, time.time(), cfg.cooldown_seconds, cfg.improvement,
+                                     deactivate_missing=False))
+
         def shadow_step(new_arbs=()):
             if shadow is None:
                 return
@@ -175,6 +198,7 @@ def run(cfg, once=False):
                             closing_take(odds.report.get('groups'))
                         shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
                         pilot_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
+                        free_step()
                     except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                         logger.warning('Odds API step failed (%s)', type(exc).__name__)
                         odds_status = {'state': 'degraded', 'error': type(exc).__name__}
@@ -186,6 +210,7 @@ def run(cfg, once=False):
                             closing_take(odds.report.get('groups'))
                         shadow_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
                         pilot_step(getattr(odds, 'paper_candidates', []) if odds.fresh else ())
+                        free_step()
                         status["notifications_enabled"] = bool(cfg.role == "primary" and cfg.ntfy_url)
                         write_status(cfg.data_dir / "status.json", status)
                         if once:

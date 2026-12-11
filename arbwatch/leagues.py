@@ -94,3 +94,12 @@ def by_series(event_ticker: str) -> League | None:
     """League for a Kalshi event ticker like KXNHLGAME-26DEC14VANSJ."""
     prefix = str(event_ticker).split('-', 1)[0]
     return next((lg for lg in LEAGUES.values() if lg.kalshi_series == prefix), None)
+
+
+def code_for_name(league: League, name) -> str | None:
+    """Kalshi code for a full team name like 'Los Angeles Lakers' (Odds API, ProphetX).
+    Longest matching city label wins ('Los Angeles L' beats 'Los Angeles'); unknown -> None."""
+    name = str(name)
+    hits = [(len(city), code) for code, city in league.teams.values()
+            if name.startswith(city + ' ') or (city[-2:-1] == ' ' and name.startswith(city))]
+    return max(hits)[1] if hits else None

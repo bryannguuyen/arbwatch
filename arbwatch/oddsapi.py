@@ -608,6 +608,7 @@ class OddsTracker:
         self.report = {'state': 'idle', 'updated_at': None, 'markets_received': 0,
                        'alert_blockers': {}}
         self.fresh = False
+        self.last_events, self.last_scan_at = None, 0.0  # Reused by the free refresh.
 
     def poll(self, manual: bool = False) -> list:
         """Scan if the budget allows; returns alert-ready arbs (empty when waiting).
@@ -686,6 +687,8 @@ class OddsTracker:
         if len(idle) == len(self.settings.sports):
             self.budget.spend(0, {})  # Space out even free checks.
         arbs = self.evaluate(events, errors, self.clock())
+        if events:
+            self.last_events, self.last_scan_at = events, self.clock()
         day, today = self.budget.state.get('day'), self.budget.state.get('credits_today', 0)
         self.report['last_scan_credits'] = today - before[1] if day == before[0] else today
         self.report['sports_without_games'] = idle
