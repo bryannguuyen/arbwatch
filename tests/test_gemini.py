@@ -34,9 +34,20 @@ class Parse(unittest.TestCase):
     def test_cheaper_side_wins(self):
         data = json.loads(json.dumps(FIXTURE))
         utah = next(e for e in data['data'] if e['title'].startswith('Utah'))
-        utah['contracts'][1]['prices']['buy']['no'] = '0.58'  # Utah State No = backing BYU.
+        utah['contracts'][1]['prices']['bestBid'] = '0.42'  # Utah State No at 1 - 0.42 = backing BYU.
         byu = next(g for g in gemini.games(data) if g['home'] == 'BYU Cougars')
         self.assertEqual(byu['asks']['BYU Cougars'], Decimal('0.58'))
+
+    def test_empty_book_last_trade_is_not_an_ask(self):
+        # Late in live games Gemini's prices.buy falls back to the last trade when no order rests.
+        data = json.loads(json.dumps(FIXTURE))
+        utah = next(e for e in data['data'] if e['title'].startswith('Utah'))
+        for c in utah['contracts']:
+            c['prices'] = {'buy': {'yes': '0.67', 'no': '0.33'}, 'sell': {'yes': '0.67', 'no': '0.33'},
+                           'lastTradePrice': '0.67'}
+        self.assertFalse([g for g in gemini.games(data) if g['home'] == 'BYU Cougars'])
+        self.assertEqual(gemini.book_asks({'prices': {'bestAsk': '0.02', 'buy': {'no': '0.89'}}}),
+                         (Decimal('0.02'), None))
 
     def test_bad_or_closed_rows_are_skipped(self):
         data = json.loads(json.dumps(FIXTURE))
@@ -98,6 +109,11 @@ class Attach(unittest.TestCase):
         prices = {o['name']: Decimal(o['price']) for o in book['markets'][0]['outcomes']}
         self.assertAlmostEqual(prices['BYU Cougars'], 1 / Decimal('0.62'), places=6)
         self.assertEqual(len(events[1]['bookmakers']), 1)
+
+    def test_in_play_games_are_left_out(self):
+        events = [odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('1.5', '2.6'))]
+        started = gemini.parse_time('2026-12-10T03:00:00Z') + 60
+        self.assertEqual(gemini.attach(events, gemini.games(FIXTURE), started), 0)
 
     def test_start_time_must_be_close(self):
         events = [odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-11T03:00:00Z', ('1.5', '2.6'))]
