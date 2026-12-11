@@ -85,6 +85,849 @@
      "abbreviatedName": "UMD",
      "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-M-UMD"
     }
+   ],
+   "events": [
+    {
+     "id": "562211",
+     "title": "Michigan State vs Maryland: Point Spread",
+     "ticker": "NCAAM-2612100130-MSU-UMD-S",
+     "status": "active",
+     "category": "Sports",
+     "isLive": true,
+     "participants": [
+      {
+       "id": "825",
+       "name": "Maryland Terrapins",
+       "abbreviation": "UMD",
+       "side": "home"
+      },
+      {
+       "id": "698",
+       "name": "Michigan State Spartans",
+       "abbreviation": "MSU",
+       "side": "away"
+      }
+     ],
+     "startTime": "2026-12-10T01:30:00.000Z",
+     "sportsMarket": {
+      "sport": "basketball",
+      "type": "spread",
+      "subject": "team",
+      "scope": {
+       "type": "full_contest"
+      },
+      "metric": "points",
+      "team": {
+       "symbol": "MSU",
+       "name": "Michigan State Spartans",
+       "externalIds": {
+        "sportradarId": "a41d5a05-4c11-4171-a57e-e7a1ea325a6d"
+       }
+      }
+     },
+     "termsLink": "https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_NCAA_MB_Margin_Classdocx_0e17934c-24ae-4b91-99e3-4c46d7d5d741.pdf",
+     "contracts": [
+      {
+       "id": "562211-1493859",
+       "label": "Michigan State wins by more than 4.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.63",
+         "no": "0.37"
+        },
+        "sell": {
+         "yes": "0.63",
+         "no": "0.37"
+        },
+        "lastTradePrice": "0.63"
+       },
+       "status": "active",
+       "ticker": "MSU4",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU4",
+       "strike": {
+        "type": "over",
+        "value": "4.5"
+       }
+      },
+      {
+       "id": "562211-1493862",
+       "label": "Michigan State wins by more than 8.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.53",
+         "no": "0.49"
+        },
+        "sell": {
+         "yes": "0.51",
+         "no": "0.47"
+        },
+        "bestBid": "0.51",
+        "bestAsk": "0.53"
+       },
+       "status": "active",
+       "ticker": "MSU8",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU8",
+       "strike": {
+        "type": "over",
+        "value": "8.5"
+       }
+      },
+      {
+       "id": "562211-1493853",
+       "label": "Michigan State wins by more than 3.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.52",
+         "no": "0.48"
+        },
+        "sell": {
+         "yes": "0.52",
+         "no": "0.48"
+        },
+        "lastTradePrice": "0.52"
+       },
+       "status": "active",
+       "ticker": "MSU3",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU3",
+       "strike": {
+        "type": "over",
+        "value": "3.5"
+       }
+      },
+      {
+       "id": "562211-1493861",
+       "label": "Michigan State wins by more than 6.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.47",
+         "no": "0.53"
+        },
+        "sell": {
+         "yes": "0.47",
+         "no": "0.53"
+        },
+        "lastTradePrice": "0.47"
+       },
+       "status": "active",
+       "ticker": "MSU6",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU6",
+       "strike": {
+        "type": "over",
+        "value": "6.5"
+       }
+      },
+      {
+       "id": "562211-1493850",
+       "label": "Maryland wins by more than 15.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD15",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD15",
+       "strike": {
+        "type": "over",
+        "value": "15.5"
+       }
+      },
+      {
+       "id": "562211-1493851",
+       "label": "Maryland wins by more than 4.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD4",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD4",
+       "strike": {
+        "type": "over",
+        "value": "4.5"
+       }
+      },
+      {
+       "id": "562211-1493852",
+       "label": "Michigan State wins by more than 2.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU2",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU2",
+       "strike": {
+        "type": "over",
+        "value": "2.5"
+       }
+      },
+      {
+       "id": "562211-1493854",
+       "label": "Maryland wins by more than 19.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD19",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD19",
+       "strike": {
+        "type": "over",
+        "value": "19.5"
+       }
+      },
+      {
+       "id": "562211-1493855",
+       "label": "Maryland wins by more than 11.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD11",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD11",
+       "strike": {
+        "type": "over",
+        "value": "11.5"
+       }
+      },
+      {
+       "id": "562211-1493856",
+       "label": "Maryland wins by more than 7.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD7",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD7",
+       "strike": {
+        "type": "over",
+        "value": "7.5"
+       }
+      },
+      {
+       "id": "562211-1493857",
+       "label": "Maryland wins by more than 1.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD1",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD1",
+       "strike": {
+        "type": "over",
+        "value": "1.5"
+       }
+      },
+      {
+       "id": "562211-1493858",
+       "label": "Michigan State wins by more than 1.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU1",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU1",
+       "strike": {
+        "type": "over",
+        "value": "1.5"
+       }
+      },
+      {
+       "id": "562211-1493860",
+       "label": "Michigan State wins by more than 5.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU5",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU5",
+       "strike": {
+        "type": "over",
+        "value": "5.5"
+       }
+      },
+      {
+       "id": "562211-1493863",
+       "label": "Michigan State wins by more than 11.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU11",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU11",
+       "strike": {
+        "type": "over",
+        "value": "11.5"
+       }
+      },
+      {
+       "id": "562211-1493864",
+       "label": "Michigan State wins by more than 14.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU14",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU14",
+       "strike": {
+        "type": "over",
+        "value": "14.5"
+       }
+      },
+      {
+       "id": "562211-1493865",
+       "label": "Michigan State wins by more than 17.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU17",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU17",
+       "strike": {
+        "type": "over",
+        "value": "17.5"
+       }
+      },
+      {
+       "id": "562211-1493866",
+       "label": "Michigan State wins by more than 21.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU21",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU21",
+       "strike": {
+        "type": "over",
+        "value": "21.5"
+       }
+      },
+      {
+       "id": "562211-1493874",
+       "label": "Michigan State wins by more than 25.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU25",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU25",
+       "strike": {
+        "type": "over",
+        "value": "25.5"
+       }
+      },
+      {
+       "id": "562211-1493878",
+       "label": "Michigan State wins by more than 29.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "MSU29",
+       "marketState": "open",
+       "abbreviatedName": "Michigan State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-MSU29",
+       "strike": {
+        "type": "over",
+        "value": "29.5"
+       }
+      },
+      {
+       "id": "562211-1494761",
+       "label": "Maryland wins by more than 22.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "UMD22",
+       "marketState": "open",
+       "abbreviatedName": "Maryland",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-S-UMD22",
+       "strike": {
+        "type": "over",
+        "value": "22.5"
+       }
+      }
+     ]
+    },
+    {
+     "id": "562214",
+     "title": "Michigan State vs Maryland: Total Points",
+     "ticker": "NCAAM-2612100130-MSU-UMD-T",
+     "status": "active",
+     "category": "Sports",
+     "isLive": true,
+     "participants": [
+      {
+       "id": "825",
+       "name": "Maryland Terrapins",
+       "abbreviation": "UMD",
+       "side": "home"
+      },
+      {
+       "id": "698",
+       "name": "Michigan State Spartans",
+       "abbreviation": "MSU",
+       "side": "away"
+      }
+     ],
+     "startTime": "2026-12-10T01:30:00.000Z",
+     "sportsMarket": {
+      "sport": "basketball",
+      "type": "total",
+      "subject": "contest",
+      "scope": {
+       "type": "full_contest"
+      },
+      "metric": "points"
+     },
+     "termsLink": "https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_NCAA_MB_Total_Points_Classdocx_23430a8d-338c-4d9e-95bb-4b68b6a233d1.pdf",
+     "contracts": [
+      {
+       "id": "562214-1493922",
+       "label": "More than 144.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.68",
+         "no": "0.45"
+        },
+        "sell": {
+         "yes": "0.55",
+         "no": "0.32"
+        },
+        "bestBid": "0.55",
+        "bestAsk": "0.68"
+       },
+       "status": "active",
+       "ticker": "O144",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O144",
+       "strike": {
+        "type": "over",
+        "value": "144.5"
+       }
+      },
+      {
+       "id": "562214-1493921",
+       "label": "More than 142.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.65",
+         "no": "0.35"
+        },
+        "sell": {
+         "yes": "0.65",
+         "no": "0.35"
+        },
+        "lastTradePrice": "0.65"
+       },
+       "status": "active",
+       "ticker": "O142",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O142",
+       "strike": {
+        "type": "over",
+        "value": "142.5"
+       }
+      },
+      {
+       "id": "562214-1493925",
+       "label": "More than 145.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.56",
+         "no": "0.53"
+        },
+        "sell": {
+         "yes": "0.47",
+         "no": "0.44"
+        },
+        "bestBid": "0.47",
+        "bestAsk": "0.56"
+       },
+       "status": "active",
+       "ticker": "O145",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O145",
+       "strike": {
+        "type": "over",
+        "value": "145.5"
+       }
+      },
+      {
+       "id": "562214-1493909",
+       "label": "More than 136.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.51",
+         "no": "0.49"
+        },
+        "sell": {
+         "yes": "0.51",
+         "no": "0.49"
+        },
+        "bestBid": "0.51",
+        "lastTradePrice": "0.51"
+       },
+       "status": "active",
+       "ticker": "O136",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O136",
+       "strike": {
+        "type": "over",
+        "value": "136.5"
+       }
+      },
+      {
+       "id": "562214-1493916",
+       "label": "More than 139.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.43",
+         "no": "0.57"
+        },
+        "sell": {
+         "yes": "0.43",
+         "no": "0.57"
+        },
+        "lastTradePrice": "0.43"
+       },
+       "status": "active",
+       "ticker": "O139",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O139",
+       "strike": {
+        "type": "over",
+        "value": "139.5"
+       }
+      },
+      {
+       "id": "562214-1493880",
+       "label": "More than 118.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O118",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O118",
+       "strike": {
+        "type": "over",
+        "value": "118.5"
+       }
+      },
+      {
+       "id": "562214-1493883",
+       "label": "More than 122.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O122",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O122",
+       "strike": {
+        "type": "over",
+        "value": "122.5"
+       }
+      },
+      {
+       "id": "562214-1493892",
+       "label": "More than 126.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O126",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O126",
+       "strike": {
+        "type": "over",
+        "value": "126.5"
+       }
+      },
+      {
+       "id": "562214-1493902",
+       "label": "More than 130.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O130",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O130",
+       "strike": {
+        "type": "over",
+        "value": "130.5"
+       }
+      },
+      {
+       "id": "562214-1493905",
+       "label": "More than 133.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O133",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O133",
+       "strike": {
+        "type": "over",
+        "value": "133.5"
+       }
+      },
+      {
+       "id": "562214-1493920",
+       "label": "More than 141.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O141",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O141",
+       "strike": {
+        "type": "over",
+        "value": "141.5"
+       }
+      },
+      {
+       "id": "562214-1493928",
+       "label": "More than 147.5 points scored",
+       "prices": {
+        "buy": {
+         "no": "0.68"
+        },
+        "sell": {
+         "yes": "0.32"
+        },
+        "bestBid": "0.32"
+       },
+       "status": "active",
+       "ticker": "O147",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O147",
+       "strike": {
+        "type": "over",
+        "value": "147.5"
+       }
+      },
+      {
+       "id": "562214-1493930",
+       "label": "More than 150.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O150",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O150",
+       "strike": {
+        "type": "over",
+        "value": "150.5"
+       }
+      },
+      {
+       "id": "562214-1493931",
+       "label": "More than 153.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O153",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O153",
+       "strike": {
+        "type": "over",
+        "value": "153.5"
+       }
+      },
+      {
+       "id": "562214-1493936",
+       "label": "More than 156.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O156",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O156",
+       "strike": {
+        "type": "over",
+        "value": "156.5"
+       }
+      },
+      {
+       "id": "562214-1493940",
+       "label": "More than 160.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O160",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O160",
+       "strike": {
+        "type": "over",
+        "value": "160.5"
+       }
+      },
+      {
+       "id": "562214-1493943",
+       "label": "More than 164.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O164",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O164",
+       "strike": {
+        "type": "over",
+        "value": "164.5"
+       }
+      },
+      {
+       "id": "562214-1493950",
+       "label": "More than 168.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O168",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O168",
+       "strike": {
+        "type": "over",
+        "value": "168.5"
+       }
+      },
+      {
+       "id": "562214-1493952",
+       "label": "More than 143.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O143",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O143",
+       "strike": {
+        "type": "over",
+        "value": "143.5"
+       }
+      },
+      {
+       "id": "562214-1494762",
+       "label": "More than 170.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O170",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O170",
+       "strike": {
+        "type": "over",
+        "value": "170.5"
+       }
+      },
+      {
+       "id": "562214-1502247",
+       "label": "More than 171.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O171",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O171",
+       "strike": {
+        "type": "over",
+        "value": "171.5"
+       }
+      },
+      {
+       "id": "562214-1514950",
+       "label": "More than 113.5 points scored",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "O113",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100130-MSU-UMD-T-O113",
+       "strike": {
+        "type": "over",
+        "value": "113.5"
+       }
+      }
+     ]
+    }
    ]
   },
   {
@@ -171,6 +1014,751 @@
      "sportsSide": "away",
      "abbreviatedName": "USU",
      "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-M-USU"
+    }
+   ],
+   "events": [
+    {
+     "id": "562233",
+     "title": "Utah State vs BYU: Point Spread",
+     "ticker": "NCAAM-2612100300-USU-BYU-S",
+     "status": "active",
+     "category": "Sports",
+     "isLive": true,
+     "participants": [
+      {
+       "id": "556",
+       "name": "BYU Cougars",
+       "abbreviation": "BYU",
+       "side": "home"
+      },
+      {
+       "id": "848",
+       "name": "Utah State Aggies",
+       "abbreviation": "USU",
+       "side": "away"
+      }
+     ],
+     "startTime": "2026-12-10T03:00:00.000Z",
+     "sportsMarket": {
+      "sport": "basketball",
+      "type": "spread",
+      "subject": "team",
+      "scope": {
+       "type": "full_contest"
+      },
+      "metric": "points",
+      "team": {
+       "symbol": "BYU",
+       "name": "BYU Cougars",
+       "externalIds": {
+        "sportradarId": "c31455b2-8a45-4248-aa8f-ce7eab1c6b02"
+       }
+      }
+     },
+     "termsLink": "https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_NCAA_MB_Margin_Classdocx_0e17934c-24ae-4b91-99e3-4c46d7d5d741.pdf",
+     "contracts": [
+      {
+       "id": "562233-1494239",
+       "label": "BYU wins by more than 1.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.59",
+         "no": "0.44"
+        },
+        "sell": {
+         "yes": "0.56",
+         "no": "0.41"
+        },
+        "bestBid": "0.56",
+        "bestAsk": "0.59"
+       },
+       "status": "active",
+       "ticker": "BYU1",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU1",
+       "strike": {
+        "type": "over",
+        "value": "1.5"
+       }
+      },
+      {
+       "id": "562233-1494237",
+       "label": "BYU wins by more than 3.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.49",
+         "no": "0.53"
+        },
+        "sell": {
+         "yes": "0.47",
+         "no": "0.51"
+        },
+        "bestBid": "0.47",
+        "bestAsk": "0.49",
+        "lastTradePrice": "0.55"
+       },
+       "status": "active",
+       "ticker": "BYU3",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU3",
+       "strike": {
+        "type": "over",
+        "value": "3.5"
+       }
+      },
+      {
+       "id": "562233-1494228",
+       "label": "BYU wins by more than 6.5 points",
+       "prices": {
+        "buy": {
+         "yes": "0.33",
+         "no": "0.7"
+        },
+        "sell": {
+         "yes": "0.3",
+         "no": "0.67"
+        },
+        "bestBid": "0.3",
+        "bestAsk": "0.33",
+        "lastTradePrice": "0.59"
+       },
+       "status": "active",
+       "ticker": "BYU6",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU6",
+       "strike": {
+        "type": "over",
+        "value": "6.5"
+       }
+      },
+      {
+       "id": "562233-1494224",
+       "label": "BYU wins by more than 20.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "BYU20",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU20",
+       "strike": {
+        "type": "over",
+        "value": "20.5"
+       }
+      },
+      {
+       "id": "562233-1494225",
+       "label": "BYU wins by more than 10.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "BYU10",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU10",
+       "strike": {
+        "type": "over",
+        "value": "10.5"
+       }
+      },
+      {
+       "id": "562233-1494230",
+       "label": "Utah State wins by more than 2.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "USU2",
+       "marketState": "open",
+       "abbreviatedName": "Utah State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-USU2",
+       "strike": {
+        "type": "over",
+        "value": "2.5"
+       }
+      },
+      {
+       "id": "562233-1494232",
+       "label": "BYU wins by more than 25.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "BYU25",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU25",
+       "strike": {
+        "type": "over",
+        "value": "25.5"
+       }
+      },
+      {
+       "id": "562233-1494235",
+       "label": "BYU wins by more than 15.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "BYU15",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU15",
+       "strike": {
+        "type": "over",
+        "value": "15.5"
+       }
+      },
+      {
+       "id": "562233-1494241",
+       "label": "Utah State wins by more than 7.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "USU7",
+       "marketState": "open",
+       "abbreviatedName": "Utah State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-USU7",
+       "strike": {
+        "type": "over",
+        "value": "7.5"
+       }
+      },
+      {
+       "id": "562233-1494243",
+       "label": "Utah State wins by more than 12.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "USU12",
+       "marketState": "open",
+       "abbreviatedName": "Utah State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-USU12",
+       "strike": {
+        "type": "over",
+        "value": "12.5"
+       }
+      },
+      {
+       "id": "562233-1494246",
+       "label": "Utah State wins by more than 17.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "USU17",
+       "marketState": "open",
+       "abbreviatedName": "Utah State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-USU17",
+       "strike": {
+        "type": "over",
+        "value": "17.5"
+       }
+      },
+      {
+       "id": "562233-1494774",
+       "label": "BYU wins by more than 26.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "BYU26",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU26",
+       "strike": {
+        "type": "over",
+        "value": "26.5"
+       }
+      },
+      {
+       "id": "562233-1496342",
+       "label": "Utah State wins by more than 19.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "USU19",
+       "marketState": "open",
+       "abbreviatedName": "Utah State",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-USU19",
+       "strike": {
+        "type": "over",
+        "value": "19.5"
+       }
+      },
+      {
+       "id": "562233-1496343",
+       "label": "BYU wins by more than 30.5 points",
+       "prices": {
+        "buy": {},
+        "sell": {}
+       },
+       "status": "active",
+       "ticker": "BYU30",
+       "marketState": "open",
+       "abbreviatedName": "BYU",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-S-BYU30",
+       "strike": {
+        "type": "over",
+        "value": "30.5"
+       }
+      }
+     ]
+    },
+    {
+     "id": "562237",
+     "title": "Utah State vs BYU: Total Points",
+     "ticker": "NCAAM-2612100300-USU-BYU-T",
+     "status": "active",
+     "category": "Sports",
+     "isLive": true,
+     "participants": [
+      {
+       "id": "556",
+       "name": "BYU Cougars",
+       "abbreviation": "BYU",
+       "side": "home"
+      },
+      {
+       "id": "848",
+       "name": "Utah State Aggies",
+       "abbreviation": "USU",
+       "side": "away"
+      }
+     ],
+     "startTime": "2026-12-10T03:00:00.000Z",
+     "sportsMarket": {
+      "sport": "basketball",
+      "type": "total",
+      "subject": "contest",
+      "scope": {
+       "type": "full_contest"
+      },
+      "metric": "points"
+     },
+     "termsLink": "https://assets.gemini.com/predictions/terms_and_conditions/Terms_and_Conditions_NCAA_MB_Total_Points_Classdocx_23430a8d-338c-4d9e-95bb-4b68b6a233d1.pdf",
+     "contracts": [
+      {
+       "id": "562237-1494254",
+       "label": "More than 150.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.99",
+         "no": "0.3"
+        },
+        "sell": {
+         "yes": "0.7",
+         "no": "0.01"
+        },
+        "bestBid": "0.7",
+        "bestAsk": "0.99"
+       },
+       "status": "active",
+       "ticker": "O150",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O150",
+       "strike": {
+        "type": "over",
+        "value": "150.5"
+       }
+      },
+      {
+       "id": "562237-1494256",
+       "label": "More than 154.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.97",
+         "no": "0.4"
+        },
+        "sell": {
+         "yes": "0.6",
+         "no": "0.03"
+        },
+        "bestBid": "0.6",
+        "bestAsk": "0.97"
+       },
+       "status": "active",
+       "ticker": "O154",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O154",
+       "strike": {
+        "type": "over",
+        "value": "154.5"
+       }
+      },
+      {
+       "id": "562237-1494258",
+       "label": "More than 157.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.97",
+         "no": "0.42"
+        },
+        "sell": {
+         "yes": "0.58",
+         "no": "0.03"
+        },
+        "bestBid": "0.58",
+        "bestAsk": "0.97"
+       },
+       "status": "active",
+       "ticker": "O157",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O157",
+       "strike": {
+        "type": "over",
+        "value": "157.5"
+       }
+      },
+      {
+       "id": "562237-1494260",
+       "label": "More than 160.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.84",
+         "no": "0.36"
+        },
+        "sell": {
+         "yes": "0.64",
+         "no": "0.16"
+        },
+        "bestBid": "0.64",
+        "bestAsk": "0.84"
+       },
+       "status": "active",
+       "ticker": "O160",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O160",
+       "strike": {
+        "type": "over",
+        "value": "160.5"
+       }
+      },
+      {
+       "id": "562237-1494263",
+       "label": "More than 162.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.7",
+         "no": "0.33"
+        },
+        "sell": {
+         "yes": "0.67",
+         "no": "0.3"
+        },
+        "bestBid": "0.67",
+        "bestAsk": "0.7"
+       },
+       "status": "active",
+       "ticker": "O162",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O162",
+       "strike": {
+        "type": "over",
+        "value": "162.5"
+       }
+      },
+      {
+       "id": "562237-1494265",
+       "label": "More than 164.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.62",
+         "no": "0.41"
+        },
+        "sell": {
+         "yes": "0.59",
+         "no": "0.38"
+        },
+        "bestBid": "0.59",
+        "bestAsk": "0.62",
+        "lastTradePrice": "0.52"
+       },
+       "status": "active",
+       "ticker": "O164",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O164",
+       "strike": {
+        "type": "over",
+        "value": "164.5"
+       }
+      },
+      {
+       "id": "562237-1494248",
+       "label": "More than 167.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.51",
+         "no": "0.51"
+        },
+        "sell": {
+         "yes": "0.49",
+         "no": "0.49"
+        },
+        "bestBid": "0.49",
+        "bestAsk": "0.51",
+        "lastTradePrice": "0.6"
+       },
+       "status": "active",
+       "ticker": "O167",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O167",
+       "strike": {
+        "type": "over",
+        "value": "167.5"
+       }
+      },
+      {
+       "id": "562237-1494267",
+       "label": "More than 170.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.43",
+         "no": "0.6"
+        },
+        "sell": {
+         "yes": "0.4",
+         "no": "0.57"
+        },
+        "bestBid": "0.4",
+        "bestAsk": "0.43",
+        "lastTradePrice": "0.42"
+       },
+       "status": "active",
+       "ticker": "O170",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O170",
+       "strike": {
+        "type": "over",
+        "value": "170.5"
+       }
+      },
+      {
+       "id": "562237-1494272",
+       "label": "More than 178.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.34",
+         "no": "0.92"
+        },
+        "sell": {
+         "yes": "0.08",
+         "no": "0.66"
+        },
+        "bestBid": "0.08",
+        "bestAsk": "0.34"
+       },
+       "status": "active",
+       "ticker": "O178",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O178",
+       "strike": {
+        "type": "over",
+        "value": "178.5"
+       }
+      },
+      {
+       "id": "562237-1494269",
+       "label": "More than 174.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.32",
+         "no": "0.71"
+        },
+        "sell": {
+         "yes": "0.29",
+         "no": "0.68"
+        },
+        "bestBid": "0.29",
+        "bestAsk": "0.32"
+       },
+       "status": "active",
+       "ticker": "O174",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O174",
+       "strike": {
+        "type": "over",
+        "value": "174.5"
+       }
+      },
+      {
+       "id": "562237-1494274",
+       "label": "More than 183.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.28",
+         "no": "0.98"
+        },
+        "sell": {
+         "yes": "0.02",
+         "no": "0.72"
+        },
+        "bestBid": "0.02",
+        "bestAsk": "0.28"
+       },
+       "status": "active",
+       "ticker": "O183",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O183",
+       "strike": {
+        "type": "over",
+        "value": "183.5"
+       }
+      },
+      {
+       "id": "562237-1494775",
+       "label": "More than 184.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.26",
+         "no": "0.98"
+        },
+        "sell": {
+         "yes": "0.02",
+         "no": "0.74"
+        },
+        "bestBid": "0.02",
+        "bestAsk": "0.26"
+       },
+       "status": "active",
+       "ticker": "O184",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O184",
+       "strike": {
+        "type": "over",
+        "value": "184.5"
+       }
+      },
+      {
+       "id": "562237-1496346",
+       "label": "More than 188.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.2",
+         "no": "0.99"
+        },
+        "sell": {
+         "yes": "0.01",
+         "no": "0.8"
+        },
+        "bestBid": "0.01",
+        "bestAsk": "0.2"
+       },
+       "status": "active",
+       "ticker": "O188",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O188",
+       "strike": {
+        "type": "over",
+        "value": "188.5"
+       }
+      },
+      {
+       "id": "562237-1500780",
+       "label": "More than 189.5 points scored",
+       "prices": {
+        "buy": {
+         "yes": "0.19",
+         "no": "0.99"
+        },
+        "sell": {
+         "yes": "0.01",
+         "no": "0.81"
+        },
+        "bestBid": "0.01",
+        "bestAsk": "0.19"
+       },
+       "status": "active",
+       "ticker": "O189",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O189",
+       "strike": {
+        "type": "over",
+        "value": "189.5"
+       }
+      },
+      {
+       "id": "562237-1494249",
+       "label": "More than 141.5 points scored",
+       "prices": {
+        "buy": {
+         "no": "0.15"
+        },
+        "sell": {
+         "yes": "0.85"
+        },
+        "bestBid": "0.85"
+       },
+       "status": "active",
+       "ticker": "O141",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O141",
+       "strike": {
+        "type": "over",
+        "value": "141.5"
+       }
+      },
+      {
+       "id": "562237-1494252",
+       "label": "More than 146.5 points scored",
+       "prices": {
+        "buy": {
+         "no": "0.28"
+        },
+        "sell": {
+         "yes": "0.72"
+        },
+        "bestBid": "0.72"
+       },
+       "status": "active",
+       "ticker": "O146",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O146",
+       "strike": {
+        "type": "over",
+        "value": "146.5"
+       }
+      },
+      {
+       "id": "562237-1496345",
+       "label": "More than 138.5 points scored",
+       "prices": {
+        "buy": {
+         "no": "0.12"
+        },
+        "sell": {
+         "yes": "0.88"
+        },
+        "bestBid": "0.88"
+       },
+       "status": "active",
+       "ticker": "O138",
+       "marketState": "open",
+       "instrumentSymbol": "GEMI-NCAAM-2612100300-USU-BYU-T-O138",
+       "strike": {
+        "type": "over",
+        "value": "138.5"
+       }
+      }
+     ]
     }
    ]
   }

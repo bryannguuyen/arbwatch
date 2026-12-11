@@ -48,6 +48,45 @@ class Parse(unittest.TestCase):
         self.assertEqual([g['home'] for g in gemini.games(data)], ['Maryland Terrapins'])  # Three-way: out.
 
 
+class Lines(unittest.TestCase):
+    def test_spreads_and_totals_from_the_nested_markets(self):
+        byu = next(g for g in gemini.games(FIXTURE) if g['home'] == 'BYU Cougars')
+        spreads, totals = byu['lines']['spreads'], byu['lines']['totals']
+        # "BYU wins by more than 3.5": Yes = BYU -3.5, No = Utah State +3.5.
+        self.assertEqual(spreads[('BYU Cougars', Decimal('-3.5'))], Decimal('0.49'))
+        self.assertEqual(spreads[('Utah State Aggies', Decimal('3.5'))], Decimal('0.53'))
+        # "More than 164.5 points": Yes = Over, No = Under.
+        self.assertEqual(totals[('Over', Decimal('164.5'))], Decimal('0.62'))
+        self.assertEqual(totals[('Under', Decimal('164.5'))], Decimal('0.41'))
+
+    def test_whole_number_lines_are_skipped(self):
+        # "More than 164 points" loses on exactly 164; a sportsbook total of 164 pushes.
+        data = json.loads(json.dumps(FIXTURE))
+        utah = next(e for e in data['data'] if e['title'].startswith('Utah'))
+        total = next(n for n in utah['events'] if n['sportsMarket']['type'] == 'total')
+        for c in total['contracts']:
+            c['strike']['value'] = '164'
+        byu = next(g for g in gemini.games(data) if g['home'] == 'BYU Cougars')
+        self.assertEqual(byu['lines']['totals'], {})
+
+    def test_only_the_lines_the_books_post_are_added(self):
+        ev = odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('2.0', '2.0'))
+        ev['bookmakers'][0]['markets'] += [
+            {'key': 'spreads', 'last_update': T, 'outcomes': [
+                {'name': 'BYU Cougars', 'price': '1.9', 'point': '-3.5'},
+                {'name': 'Utah State Aggies', 'price': '1.9', 'point': '3.5'}]},
+            {'key': 'totals', 'last_update': T, 'outcomes': [
+                {'name': 'Over', 'price': '1.9', 'point': '164.5'}, {'name': 'Under', 'price': '1.9', 'point': '164.5'}]}]
+        gemini.attach([ev], gemini.games(FIXTURE), NOW)
+        book = {m['key']: m for m in ev['bookmakers'][-1]['markets']}
+        self.assertEqual(sorted(book), ['h2h', 'spreads', 'totals'])
+        sp = {(o['name'], o['point']): Decimal(o['price']) for o in book['spreads']['outcomes']}
+        self.assertEqual(set(sp), {('BYU Cougars', '-3.5'), ('Utah State Aggies', '3.5')})
+        self.assertAlmostEqual(sp[('BYU Cougars', '-3.5')], 1 / Decimal('0.49'), places=6)
+        tot = {(o['name'], o['point']) for o in book['totals']['outcomes']}
+        self.assertEqual(tot, {('Over', '164.5'), ('Under', '164.5')})
+
+
 class Attach(unittest.TestCase):
     def test_adds_a_gemini_book_to_the_matching_game(self):
         events = [odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('1.5', '2.6')),
