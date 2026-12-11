@@ -226,13 +226,20 @@ def setup(mgmt: Client, keys_dir: Path, fund: Decimal, label='arbwatch-pilot') -
         key_id = json.loads(meta_path.read_text(encoding='utf-8'))['keyId']
     else:
         private, public = signing.new_ed25519()
-        opened = mgmt.send('POST', '/v3/account/subaccounts',
-                           {'label': label, 'publicKey': public, 'algorithm': 'Ed25519'})
+        # Save the private key BEFORE Novig learns its public half, so a crash or a full
+        # disk can never leave a subaccount whose key is lost.
+        pem_path.write_text(private, encoding='ascii')
+        pem_path.chmod(0o600)
+        try:
+            opened = mgmt.send('POST', '/v3/account/subaccounts',
+                               {'label': label, 'publicKey': public, 'algorithm': 'Ed25519'})
+        except NovigPaperError as exc:
+            if exc.code is not None and exc.code < 500:
+                pem_path.unlink(missing_ok=True)  # Refused: no subaccount uses this key.
+            raise  # A lost answer keeps the key: the subaccount may exist.
         key_id = opened.get('keyId') if isinstance(opened, dict) else None
         if not isinstance(key_id, str) or not re.fullmatch(UUID_RE, key_id):
             raise NovigPaperError('Novig did not return a trading key id')
-        pem_path.write_text(private, encoding='ascii')
-        pem_path.chmod(0o600)
         meta_path.write_text(json.dumps({'keyId': key_id, 'label': label}), encoding='utf-8')
     status = None
     if fund > 0:

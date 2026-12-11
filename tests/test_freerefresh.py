@@ -35,8 +35,10 @@ class Tracker:
         self.last_events, self.last_scan_at = events, NOW - 600
         self.prophetx, self.prophetx_stats, self.calls = prophetx, None, 0
 
-    def add_prophetx(self, events, errors):
+    def add_prophetx(self, events, errors, sport_keys=(), add_missing=False):
         self.calls += 1
+        if add_missing and not events and self.prophetx:
+            events.append(event([]))
         if self.prophetx:
             for ev in events:
                 ev['bookmakers'] = [b for b in ev['bookmakers'] if b['key'] != 'prophetx'] + [self.prophetx]
@@ -87,9 +89,27 @@ class FreeRefreshTests(unittest.TestCase):
         r.run()
         self.assertEqual(t.calls, 2)
         t.last_scan_at = clock[0] - freerefresh.MAX_SCAN_AGE - 1
+        t.settings = OddsSettings(api_key=KEY, bet_venues=('kalshi',), signal_venues=(), prophetx_direct=False)
         clock[0] += freerefresh.REFRESH_SECONDS
         r.run()
-        self.assertEqual(t.calls, 2)
+        self.assertEqual(t.calls, 2)  # Old scan and no ProphetX direct: nothing to refresh.
+
+    def test_free_mode_needs_no_scan(self):
+        t = Tracker([], prophetx=h2h('prophetx', '2.25', '1.70', NOW))
+        t.last_scan_at = 0
+        r = freerefresh.FreeRefresh(t, lambda: NOW)
+        alerts, found = r.run(live_report(yes='0.45'))
+        self.assertEqual(r.stats['mode'], 'free')
+        self.assertEqual({l.quote.venue for l in found[0].legs}, {'prophetx', 'kalshi'})
+
+    def test_missing_events_adds_only_new_prophetx_games(self):
+        from arbwatch import prophetx
+        g = {'home': 'Boston Celtics', 'away': 'Los Angeles Lakers', 'start': NOW + 3600,
+             'sport_key': 'basketball_nba', 'lines': {}}
+        other = {**g, 'home': 'Miami Heat', 'away': 'Orlando Magic'}
+        new = prophetx.missing_events([event([])], [g, other])
+        self.assertEqual([(e['home_team'], e['sport_key']) for e in new], [('Miami Heat', 'basketball_nba')])
+        self.assertEqual(new[0]['commence_time'], iso(NOW + 3600))
 
     def test_unknown_team_or_two_matches_are_skipped(self):
         events = [{**event([]), 'home_team': 'Springfield Atoms'}]
@@ -97,6 +117,25 @@ class FreeRefreshTests(unittest.TestCase):
         rep = live_report()
         rep['games'].append(dict(rep['games'][0]))
         self.assertEqual(freerefresh.overlay_direct([event([])], rep, ('kalshi',)), 0)
+
+
+
+class ScanDepthTests(unittest.TestCase):
+    def test_scan_uses_direct_prices_and_depth(self):
+        from arbwatch.oddsapi import OddsTracker
+        import tempfile
+        from pathlib import Path
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        s = OddsSettings(api_key=KEY, bet_venues=('kalshi', 'prophetx'), signal_venues=())
+        t = OddsTracker(s, Limits(), Path(d.name), client=object(), clock=lambda: NOW)
+        events = [event([h2h('kalshi', '1.90', '1.90', NOW - 30)])]
+        t.add_direct(events, {})
+        self.assertEqual(events, [event([h2h('kalshi', '1.90', '1.90', NOW - 30)])])  # No report: untouched.
+        t.live_report = live_report(yes='0.45')
+        t.add_direct(events, {})
+        o = {x['name']: x for x in events[0]['bookmakers'][0]['markets'][0]['outcomes']}
+        self.assertEqual(o['Los Angeles Lakers']['bet_limit'], '225.00')
 
 
 if __name__ == '__main__':

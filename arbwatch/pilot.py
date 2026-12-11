@@ -172,6 +172,8 @@ class NovigPaper:
             return {'ok': False, 'cost': Decimal(0), 'payout': Decimal(0), 'mode': self.mode,
                     'status': 'NO_PRICE', 'price': None, 'qty': None}
         r = self._order(outcome_id, price, qty, 'FOK')
+        if 0 < r['filled'] < qty:  # Fill-or-kill can't do this; if it does, nothing is safe to assume.
+            raise Stop(f"Novig paper FOK filled only part ({r['filled']} of {qty}); check paper.novig.com")
         ok = r['status'] == 'FILLED' and r['filled'] == qty
         cost = qty * price / 100 + np.fee(coef, price, qty) if ok else Decimal(0)
         return {'ok': ok, 'cost': cost, 'payout': Decimal(qty) / 100 if ok else Decimal(0),
@@ -329,12 +331,14 @@ class Pilot:
         spent = []
         try:
             return self._legs(row, now, legs, live, spent)
-        except Stop as exc:  # Keep a record of what was bought before stopping.
+        except Exception as exc:  # Keep a record of what was bought, then stop (fail closed).
+            stop = exc if isinstance(exc, Stop) else Stop(
+                f'unexpected error mid-arb ({type(exc).__name__}); check `pilot` before resuming')
             if self._seen(arb):
-                raise
-            self._record(row, now, 'stopped', str(exc), sum(f['cost'] for _, f in spent),
+                raise stop from None
+            self._record(row, now, 'stopped', str(stop), sum(f['cost'] for _, f in spent),
                          Decimal(0), [(l['venue'], -f['cost'], now, 'stake') for l, f in spent])
-            raise
+            raise stop from None
 
     def _legs(self, row, now, legs, live, spent):
         first = self._exec(legs[0]).buy(legs[0], live)
@@ -344,6 +348,11 @@ class Pilot:
         spent.append((legs[0], first))
         if first['mode'] == 'novig_paper':  # Contracts are whole: match leg 2 to the real payout.
             legs[1]['stake'] = _cents(first['payout'] / legs[1]['odds'])
+        if legs[1]['stake'] > self.cash(now)[legs[1]['venue']]:  # Never bet cash the app doesn't have.
+            short = {'ok': False, 'cost': Decimal(0), 'payout': Decimal(0), 'mode': 'sim',
+                     'status': 'NO_CASH', 'price': None, 'qty': None}
+            self._order(row, legs[1], short, now)
+            return self._unwind(row, now, legs[0], first, live)
         second = self._exec(legs[1]).buy(legs[1], live)
         self._order(row, legs[1], second, now)
         if second['ok']:

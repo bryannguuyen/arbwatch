@@ -234,6 +234,7 @@ class Runner:
         """source = "all": the Odds API scan (every venue, budget-spaced) runs first; its
         failure never stops the direct Kalshi/Polymarket/Novig feed."""
         try:
+            self.odds.live_report = self.live.report  # Direct prices + depth go into the scan.
             odds_status = odds_cycle(self.cfg, self.odds, self.store, self.deliver, self.logger)
             self.after_scan()
             return odds_status
@@ -379,6 +380,22 @@ def _expired(payload, default_max_age, delivery_at) -> bool:
     max_age = payload.get('max_age_seconds', default_max_age)
     return (not all(-5 <= delivery_at - at <= max_age for at in observed)
             or delivery_at > payload.get('expires_at', float('inf')))
+
+
+def report_command(cfg):
+    """Print the paper results breakdown (by app, pair, league, market, hour)."""
+    from .paper import Paper
+    from .report import text
+    path = cfg.data_dir / 'paper.db'
+    if not path.exists():
+        print('No paper trades yet. Leave `run` going and check back after some games.')
+        return 0
+    book = Paper(path, cfg.paper)
+    try:
+        print(text(book.report()))
+    finally:
+        book.close()
+    return 0
 
 
 def odds_cycle(cfg, odds, store, deliver, logger):
@@ -529,7 +546,7 @@ def keys_command(cfg, config_path, new_novig=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow", "pilot"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys", "shadow", "pilot", "report"])
     parser.add_argument("action", nargs="?", default="status",
                         choices=["status", "stop", "resume", "reset", "csv", "setup-novig"],
                         help="pilot: what to do (default status)")
@@ -603,6 +620,8 @@ def main(argv=None):
             from . import shadow as shadow_mod
             print(shadow_mod.describe(shadow_mod.summary(cfg.data_dir / 'shadow.db')))
             return 0
+        if args.command == "report":
+            return report_command(cfg)
         if args.command == "pilot":
             return pilot_command(cfg, args.config, args.action)
         if args.command == "keys":

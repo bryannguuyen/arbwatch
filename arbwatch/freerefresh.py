@@ -5,6 +5,10 @@ on them from two free places:
 - ProphetX's own API (with [oddsapi] prophetx_direct): moneylines, spreads, totals.
 - The direct feed (source = "all"): Kalshi, Polymarket US and Novig moneylines, seconds old.
 
+Free mode: with no scan in the last 3 hours (Odds API off, or outside scan_windows), the
+game list comes from ProphetX itself (NBA, NHL), so ProphetX vs Kalshi/Polymarket US/Novig
+arbs keep coming for 0 credits.
+
 Then it looks for arbs the normal way. Quotes older than max_quote_age_seconds (60 s by
 default) are never used, so the minutes-old Odds API prices from the last scan can't
 pair with a fresh price: every arb found here is made only of fresh quotes.
@@ -23,6 +27,7 @@ MAX_SCAN_AGE = 3 * 3600  # Past this the game list itself is too old to reuse.
 DIRECT = ('kalshi', 'polymarket_us', 'novig')
 SPORTS = {'basketball_nba': 'nba', 'icehockey_nhl': 'nhl', 'americanfootball_nfl': 'nfl'}
 MATCH_WINDOW = 3 * 3600
+FREE_SPORTS = ('basketball_nba', 'icehockey_nhl')  # Leagues ProphetX direct reads.
 
 
 class FreeRefresh:
@@ -31,10 +36,17 @@ class FreeRefresh:
         self.last_at = 0.0
         self.stats = {}
 
-    def due(self, now):
+    def scan_usable(self, now):
         t = self.tracker
-        return (now - self.last_at >= REFRESH_SECONDS and getattr(t, 'last_events', None)
-                and now - t.last_scan_at <= MAX_SCAN_AGE)
+        return bool(getattr(t, 'last_events', None)) and now - t.last_scan_at <= MAX_SCAN_AGE
+
+    def free_mode(self):
+        """No recent scan needed: ProphetX's own game list is the starting point."""
+        s = self.tracker.settings
+        return s.prophetx_direct and 'prophetx' in s.bet_venues
+
+    def due(self, now):
+        return now - self.last_at >= REFRESH_SECONDS and (self.scan_usable(now) or self.free_mode())
 
     def run(self, live_report=None):
         """Returns (alert-ready arbs, every qualifying arb). Empty when not due."""
@@ -43,12 +55,13 @@ class FreeRefresh:
             return [], []
         self.last_at = now
         t, s = self.tracker, self.tracker.settings
-        events, errors = copy.deepcopy(t.last_events), {}
-        if s.prophetx_direct and 'prophetx' in s.bet_venues:
-            t.add_prophetx(events, errors)
+        scanned = self.scan_usable(now)
+        events, errors = (copy.deepcopy(t.last_events) if scanned else []), {}
+        if self.free_mode():
+            t.add_prophetx(events, errors, sport_keys=FREE_SPORTS, add_missing=True)
         direct = overlay_direct(events, live_report, s.bet_venues) if live_report else 0
         alerts, found = find_arbs(t, events, self.clock())
-        self.stats = {'at': now, 'prophetx': t.prophetx_stats, 'direct_games': direct,
+        self.stats = {'at': now, 'mode': 'scan' if scanned else 'free', 'games': len(events), 'prophetx': t.prophetx_stats, 'direct_games': direct,
                       'arbs': len(found), 'errors': errors}
         return alerts, found
 
