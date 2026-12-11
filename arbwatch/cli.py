@@ -457,6 +457,9 @@ def keys_command(cfg, config_path, new_novig=False):
         print(accounts.describe(row))
     total = sum(r['cash'] for r in rows if r['state'] == 'ok' and r.get('cash') is not None)
     print(f"Read only: nothing was bet or moved. Cash found: ${total:,.2f}")
+    from . import balances
+    if balances.save(cfg.data_dir, rows):
+        print('Saved these balances for the board (move-money tips, paper start). Run `keys` again after deposits.')
     return 0 if all(r['state'] != 'failed' for r in rows) else 1
 
 

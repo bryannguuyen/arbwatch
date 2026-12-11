@@ -126,6 +126,8 @@ class Application:
         try:
             if action == 'reset':
                 raw = args[0] if args else {}
+                if raw.get('use_real') is True:
+                    return book.reset_from_real(self.cfg.data_dir)
                 return book.reset(money(str(raw.get('bankroll', book.settings.bankroll))))
             return getattr(book, action)(*args)
         except (ValueError, ArithmeticError) as exc:
@@ -411,7 +413,9 @@ def make_server(cfg, port=8765, tracker_factory=None):
                 elif path.path == '/api/reports':
                     result = app.reports(integer(params, 'days', 7, 1, 30))
                 elif path.path == '/api/bets':
-                    result = app.ledger('list', bool(integer(params, 'archived', 0, 0, 1)))
+                    from .balances import load as real_cash
+                    result = app.ledger('list', bool(integer(params, 'archived', 0, 0, 1)),
+                                        real_cash(app.cfg.data_dir))
                 elif path.path == '/api/journal':
                     result = app.journal(bool(integer(params, 'archived', 0, 0, 1)))
                 elif path.path.startswith(('/api/opportunities/', '/api/samples/')):

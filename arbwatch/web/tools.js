@@ -615,7 +615,7 @@ TOOLS.paper = {
     if (!PT.data && !PT.loading) setTimeout(loadPaper, 0);
     return `<div class="tool"><p class="note">Fake money only. While <code>run</code> is going (and on every Scan now), arbwatch “takes” each arb it finds with this bankroll the way you would: money split across your apps, a capped stake per arb, each app's bet limit and cash respected, some arbs missed because the price moved, and a little lost to worse fills. Nothing is sent to any app.</p>
       <div class="pt-form"><a class="btn" href="/api/paper.csv" download>Download spreadsheet (CSV)</a><button class="btn" data-t="prefresh" data-v="1">Refresh</button>
-      <label>Start over with $<input id="pt-bank" type="number" min="100" step="100" value="${PT.bank}"></label><button class="btn ghost" data-t="preset" data-v="1">Reset paper bankroll</button></div><div id="paper"></div></div>`;
+      <label>Start over with $<input id="pt-bank" type="number" min="100" step="100" value="${PT.bank}"></label><button class="btn ghost" data-t="preset" data-v="1">Reset paper bankroll</button><button class="btn ghost" data-t="preal" data-v="1" title="Uses the cash per app that the keys command last read">Start from my real balances</button></div><div id="paper"></div></div>`;
   },
   update() {
     document.body.classList.remove('has-detail'); $('#detail').innerHTML = '';
@@ -662,12 +662,18 @@ TOOLS.paper = {
   },
 };
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-t="prefresh"],[data-t="preset"],[data-t="prebal"]');
+  const t = e.target.closest('[data-t="prefresh"],[data-t="preset"],[data-t="prebal"],[data-t="preal"]');
   if (!t) return;
   e.stopPropagation();
   if (t.dataset.t === 'prefresh') return loadPaper();
   if (t.dataset.t === 'prebal') {
     try { const r = await post('/api/paper/rebalance', {}); if (r.ok === false) throw new Error(r.reason); PT.data = r; toast('Paper cash evened out', 'good'); }
+    catch (err) { toast(err.message, 'bad'); }
+    return renderList();
+  }
+  if (t.dataset.t === 'preal') {
+    if (!confirm('Erase all paper trades and start over with the cash you really have in each app?')) return;
+    try { const r = await post('/api/paper/reset', {use_real: true}); if (r.ok === false) throw new Error(r.reason); PT.data = r; PT.bank = Number(r.start_bankroll); toast('Paper now starts from your real balances', 'good'); }
     catch (err) { toast(err.message, 'bad'); }
     return renderList();
   }
