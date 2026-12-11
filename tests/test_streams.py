@@ -296,14 +296,14 @@ class LiveTrackerStreamTests(unittest.TestCase):
         s = ks.KalshiStream('id', None, threading.Event(), clock=lambda: self.now)
         depth = Response(**self.f['responses']['kalshi']).json()['orderbook_fp']
         s.state.handle(snap(1, ticker=ticker, yes=depth['yes_dollars'], no=depth['no_dollars']), self.now)
-        t.stream = s
+        t.streams = {'kalshi': s}
         books, response = t.read_market('kalshi', self.f['kalshi'])
         self.assertEqual(self.urls, [])
         self.assertTrue(response.url.startswith('wss://'))
         s.state.alive_at = self.now - 60
         t.read_market('kalshi', self.f['kalshi'])
         self.assertEqual(len(self.urls), 1)
-        self.assertEqual(t.stream_reads, {'stream': 1, 'rest': 1})
+        self.assertEqual(t.stream_reads, {'kalshi_stream': 1, 'kalshi_rest': 1})
 
 
 import unittest.mock  # noqa: E402
@@ -478,3 +478,73 @@ class ProphetXStreamTests(unittest.TestCase):
         self.assertEqual(r.interval(0), freerefresh.REFRESH_SECONDS)
         T.prophetx_stream = type('S', (), {'live': lambda self, now: True})()
         self.assertEqual(r.interval(0), freerefresh.FAST_SECONDS)
+
+
+# ---------------- Polymarket US ----------------
+from arbwatch import poly_stream as ps  # noqa: E402
+
+
+class PolyStreamTests(unittest.TestCase):
+    def setUp(self):
+        self.f = json.loads(FIXTURE.read_text())
+        self.now = self.f['captured_at']
+        self.rest = Response(**self.f['responses']['polymarket_us'])
+        self.slug = self.f['polymarket_us']['slug']
+
+    def msg(self, snake=False):
+        data = self.rest.json()['marketData']
+        if snake:
+            data = {('market_slug' if k == 'marketSlug' else 'transact_time' if k == 'transactTime' else k): v
+                    for k, v in data.items()}
+            return {'request_id': 'x', 'market_data': data}
+        return {'requestId': 'x', 'subscriptionType': 'SUBSCRIPTION_TYPE_MARKET_DATA', 'marketData': data}
+
+    def test_stream_book_normalizes_like_rest(self):
+        meta = Response('catalog', self.now, self.now, json.dumps({'market': self.f['polymarket_us']}))
+        for snake in (False, True):
+            s = ps.PolyStream('id', b'x' * 32, threading.Event(), clock=lambda: self.now)
+            s.state.handle(self.msg(snake), self.now)
+            a = normalize('polymarket_us', self.slug, meta, self.rest)
+            b = normalize('polymarket_us', self.slug, meta, s.response(self.slug, self.now))
+            self.assertEqual([x.levels for x in a], [x.levels for x in b])
+
+    def test_freshness_and_errors(self):
+        s = ps.PolyStream('id', b'x' * 32, threading.Event(), clock=lambda: self.now)
+        s.state.handle(self.msg(), self.now)
+        s.state.handle({'heartbeat': {}}, self.now + 10)
+        self.assertIsNotNone(s.response(self.slug, self.now + 20))  # heartbeat at +10 vouches
+        self.assertIsNone(s.response(self.slug, self.now + 10 + ps.ALIVE_SECONDS + 1))
+        for bad in ({'requestId': 'x', 'error': 'nope'}, {'marketData': {'bids': []}}, [1]):
+            with self.subTest(bad=bad), self.assertRaises(ps.Resync):
+                ps.Books().handle(bad, 1)
+
+    def test_signed_handshake_and_subscribe(self):
+        seed = bytes(range(32))
+        h = ps.auth_headers('kid', seed, clock=lambda: 1.5)
+        self.assertEqual((h['X-PM-Access-Key'], h['X-PM-Timestamp']), ('kid', '1500'))
+        from arbwatch import signing
+        self.assertEqual(base64.b64decode(h['X-PM-Signature']), signing.ed25519_sign(seed, b'1500GET/v1/ws/markets'))
+        stop = threading.Event()
+        ws = FakeWS([self.msg()], after=stop.set)
+        s = ps.PolyStream('kid', seed, stop, connect=lambda url, headers: ws, clock=lambda: self.now)
+        s.watch([self.slug])
+        s._session()
+        self.assertEqual(ws.sent[0]['subscribe']['marketSlugs'], [self.slug])
+        self.assertEqual(ws.sent[0]['subscribe']['subscriptionType'], 'SUBSCRIPTION_TYPE_MARKET_DATA')
+        self.assertIsNotNone(s.response(self.slug, self.now))
+
+    def test_live_tracker_uses_it(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        urls = []
+
+        def fetch(url):
+            urls.append(url)
+            return Response(**{**self.f['responses']['polymarket_us'], 'url': url})
+        t = LiveTracker(LiveSettings(), Limits(), Path(temp.name), threading.Event(), fetch, lambda: self.now)
+        s = ps.PolyStream('id', b'x' * 32, threading.Event(), clock=lambda: self.now)
+        s.state.handle(self.msg(), self.now)
+        t.streams = {'polymarket_us': s}
+        t.read_market('polymarket_us', self.f['polymarket_us'])
+        self.assertEqual(urls, [])
+        self.assertEqual(t.stream_reads, {'polymarket_us_stream': 1})

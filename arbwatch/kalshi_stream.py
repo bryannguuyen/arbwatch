@@ -188,6 +188,8 @@ class KalshiStream:
             return
         self.ws = ws = self.connect(self.url, auth_headers(self.key_id, self.key, self.clock))
         ws.settimeout(PING_SECONDS)
+        with self.lock:
+            self.state.alive_at = self.clock()  # Connected; no book counts until one arrives.
         self._subscribe(ws, sorted(wanted), first=True)
         with self.lock:
             self.status.update(state='live', error=None)
