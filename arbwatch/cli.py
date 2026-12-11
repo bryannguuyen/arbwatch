@@ -290,15 +290,39 @@ def odds_cycle(cfg, odds, store, deliver, logger):
     }
 
 
+def keys_command(cfg, config_path, new_novig=False):
+    """Check every venue key with one read-only call each; print cash. Never trades."""
+    import tomllib
+    from . import accounts, prophetx
+    if new_novig:
+        path, public = accounts.new_novig_key(cfg.data_dir / 'keys')
+        print(f"Saved your private key to {path} (keep it secret, never share it).\n"
+              "Paste this PUBLIC key into Novig when it asks for one:\n\n" + public)
+        return 0
+    with open(Path(config_path).expanduser(), 'rb') as f:
+        keys = accounts.keys_from(tomllib.load(f))
+    o = cfg.oddsapi
+    session = None
+    if getattr(o, 'prophetx_access_key', '') and getattr(o, 'prophetx_secret_key', ''):
+        session = prophetx.session_for(o.prophetx_access_key, o.prophetx_secret_key, o.prophetx_sandbox)
+    rows = accounts.check_all(keys, session)
+    for row in rows:
+        print(accounts.describe(row))
+    total = sum(r['cash'] for r in rows if r['state'] == 'ok' and r.get('cash') is not None)
+    print(f"Read only: nothing was bet or moved. Cash found: ${total:,.2f}")
+    return 0 if all(r['state'] != 'failed' for r in rows) else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Arbitrage research daemon; no real order submission")
-    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice"])
+    parser.add_argument("command", choices=["run", "check", "status", "markets", "capture", "notify-test", "notify-preview", "dashboard", "odds-sports", "practice", "keys"])
     parser.add_argument("--config", default="config.toml")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8765, help="Local dashboard port")
     parser.add_argument("--venue", choices=["kalshi", "polymarket_us"])
     parser.add_argument("--market", help="Exact public market ticker or slug; never an account ID")
     parser.add_argument("--output", default="data/capture.json")
+    parser.add_argument("--new-novig", action="store_true", help="keys: make an Ed25519 key for Novig")
     parser.add_argument("--yes-url", help="Optional YES-leg market URL for the delivery test")
     parser.add_argument("--no-url", help="Optional NO-leg market URL for the delivery test")
     parser.add_argument("--yes-venue", default="kalshi", choices=["kalshi", "polymarket_us", "novig"])
@@ -358,6 +382,8 @@ def main(argv=None):
                 line += ' | ntfy_url empty: no phone alerts'
             print(line)
             return 0
+        if args.command == "keys":
+            return keys_command(cfg, args.config, args.new_novig)
         if args.command == "odds-sports":
             from .oddsapi import Client, list_sports
             sports, quota = list_sports(Client(cfg.oddsapi.api_key))

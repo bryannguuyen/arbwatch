@@ -134,6 +134,24 @@ class Tracking(unittest.TestCase):
         self.assertIn('gemini_rules_unreviewed', row['blockers'])
         self.assertEqual(t.report['gemini']['games_matched'], 1)
 
+    def test_gemini_does_not_hide_an_alertable_arb_without_it(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        ev = odds_event('e1', 'BYU Cougars', 'Utah State Aggies', '2026-12-10T03:00:00Z', ('2.00', '1.50'))
+        ev['bookmakers'].append({'key': 'novig', 'last_update': T, 'markets': [{'key': 'h2h', 'last_update': T,
+                                 'outcomes': [{'name': 'BYU Cougars', 'price': '1.60'},
+                                              {'name': 'Utah State Aggies', 'price': '2.20'}]}]})
+        s = OddsSettings(api_key=KEY, sports=('basketball_ncaab',), bet_venues=('kalshi', 'novig', 'gemini'),
+                         signal_venues=(), max_quote_age_seconds=600, include_live=True, alerts=True)
+        client = FakeClient([ev])
+        client.games = {'basketball_ncaab': [ev]}
+        t = OddsTracker(s, Limits(min_profit=Decimal('0.01')), Path(d.name), client, clock=lambda: NOW,
+                        gemini_fetch=lambda url: FIXTURE)
+        alerts = t.poll(manual=True)
+        # Best arb uses Gemini (blocked); Kalshi BYU + Novig Utah State is still a real arb.
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual({leg.quote.venue for leg in alerts[0].legs}, {'kalshi', 'novig'})
+
     def test_off_unless_listed_and_errors_are_reported(self):
         calls = []
         self.scan(('kalshi',), lambda url: calls.append(url) or FIXTURE)

@@ -157,7 +157,7 @@ class Sessions(unittest.TestCase):
 
     def test_order_endpoints_cannot_be_called(self):
         s = prophetx.Session(ACCESS, SECRET, opener=FakeOpener(), clock=lambda: NOW, sleep=NOSLEEP)
-        for path in ('/v4/mm/submit_order', '/v4/mm/cancel_all_orders', '/v4/mm/get_balance'):
+        for path in ('/v4/mm/submit_order', '/v4/mm/cancel_all_orders', '/v4/mm/cancel_order'):
             with self.assertRaises(prophetx.ProphetXError):
                 s.get(path)
         self.assertNotIn(SECRET, repr(s))
